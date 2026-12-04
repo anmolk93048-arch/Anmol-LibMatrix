@@ -5261,7 +5261,7 @@ document.addEventListener('keydown', function(e){ if(e.key === 'Escape'){ const 
    • RENDER-ONLY.  The existing code keeps filling / calculating the invoice exactly as before.
      This script only READS the finished invoice (text already on screen) and re-draws it in the
      template the user picked.  No amount, tax, round-off, field or setting is touched.
-   • 15 templates.  "classic" = the original layout, left completely untouched.
+   • 16 templates.  "classic" = the original layout, left completely untouched.
    • The chosen template is used by the viewer, Print and Save-PDF (all of them print #invoiceArea).
    • The chosen template id is stored together with the bill (Session A: bill JSON key
      "invoiceTemplate"; Session B: inside the bill's company snapshot) and is applied again when
@@ -5473,7 +5473,77 @@ document.addEventListener('keydown', function(e){ if(e.key === 'Escape'){ const 
     return '<div class="at-foot ' + (T.foot === 'stack' ? 'at-fstack' : 'at-fsplit') + '">' + w + s + '</div>';
   }
 
+  /* ───────── Full-page Signature template (A4 bill: boxed rows + large signature area) ───────── */
+  function buildFullSign(d) {
+    function c(w, html, cls) { return '<div class="fs-c ' + (cls || '') + '" style="flex:0 0 ' + w + '%;max-width:' + w + '%">' + html + '</div>'; }
+    function row(html, cls) { return '<div class="fs-r ' + (cls || '') + '">' + html + '</div>'; }
+    function lv(r) { return esc(r[0]) + ' :- ' + esc(r[1]); }
+    var v = d.vendor;
+    var h = '<div class="alm-sheet alm-t-full_sign"><div class="fs-title">TAX INVOICE</div><div class="fs-box">';
+    h += row(c(58, '<div class="fs-co">' + esc(v.name) + '</div><div class="fs-ad">' + esc(v.address) + '</div><div class="fs-gst">GSTIN :- ' + esc(v.gstin) + '&nbsp;&nbsp;&nbsp;Mob :- ' + esc(v.mobile) + '</div>', 'fs-vendor')
+      + c(42, d.meta.map(function (m) { return '<div class="fs-m">' + lv(m) + '</div>'; }).join(''), 'fs-meta'));
+    var place = { Panchayat: 1, Block: 1, District: 1 };
+    d.party.filter(function (r) { return !place[r[0]]; }).forEach(function (r) { h += row(c(100, lv(r))); });
+    var pl = d.party.filter(function (r) { return place[r[0]]; });
+    var pw = pl.length === 3 ? [40, 30, 30] : [50, 50];
+    h += row(pl.map(function (r, i) { return c(pw[i], lv(r)); }).join(''));
+    /* items: same columns the invoice already has (hidden HSN / GST columns stay hidden) */
+    var base = { sl: 4, name: 17, hsn: 8, qty: 7, unit: 5, rate: 9.5, taxable: 10, cgstPct: 5.5, cgstAmt: 8.5, sgstPct: 5.5, sgstAmt: 8.5, total: 10.5 };
+    var cols = d.items.keys, used = 0;
+    cols.forEach(function (k) { if (k !== 'name') used += base[k] || 8; });
+    function w(k) { return k === 'name' ? 100 - used : (base[k] || 8); }
+    function align(k) { return k === 'name' ? '' : (NUMERIC[k] && k !== 'qty' ? 'fs-n fs-num' : 'fs-m2'); }
+    var heads = { sl: 'Sl.<br>No.', name: 'Particulars / Description', hsn: 'HSN / SAC', taxable: 'Taxable<br>Amount', cgstAmt: 'CGST<br>Amount', sgstAmt: 'SGST<br>Amount', total: 'Total<br>Amount' };
+    h += row(cols.map(function (k) { return c(w(k), heads[k] || esc(d.items.heads[k] || k), 'fs-h'); }).join(''), 'fs-head');
+    d.items.rows.forEach(function (it) { h += row(cols.map(function (k) { return c(w(k), esc(it[k] || ''), align(k)); }).join('')); });
+    var pre = 0, after = false, tail = '', f = d.foot;
+    var sums = { taxable: f.taxable, cgstAmt: f.cgst, sgstAmt: f.sgst, total: f.total };
+    cols.forEach(function (k) {
+      if (k === 'taxable') after = true;
+      if (!after) pre += w(k); else tail += c(w(k), esc(sums[k] || ''), 'fs-n fs-num');
+    });
+    h += row(c(pre, 'Total :-', 'fs-n') + tail, 'fs-total');
+    var bank = '<div class="fs-r"><div class="fs-c fs-m2" style="flex:1">' + esc(d.bank.holder) + '</div></div>'
+      + d.bank.rows.map(function (r) { return row(c(50, esc(r[0]) + ' :-') + c(50, esc(r[1]))); }).join('');
+    var tax = d.tax.map(function (r) { return row(c(50, esc(r[0]) + ' :-') + c(50, esc(r[1]))); }).join('')
+      + row(c(50, 'INVOICE TOTAL') + c(50, esc(d.grand)), 'fs-total');
+    h += row('<div class="fs-half">' + bank + '</div><div class="fs-half">' + tax + '</div>', 'fs-bt');
+    h += row(c(100, '<b>Amount in Word :-</b> ' + esc(d.words), 'fs-words'));
+    h += '<div class="fs-sign"><div class="fs-for">For ' + esc(d.signFor) + '</div><div class="fs-line">Authorized Signature</div></div>';
+    return h + '</div></div>';
+  }
+  function fullSignCss(P) {
+    return [
+      "&{font-family:'Segoe UI',Tahoma,Verdana,sans-serif;color:#000;background:#fff;font-size:10.5px;line-height:1.3;}",
+      '& .fs-title{text-align:center;font-weight:800;font-size:15px;letter-spacing:.03em;margin-bottom:4px;}',
+      '& .fs-box{border:1px solid #000;}',
+      '& .fs-r{display:flex;align-items:stretch;width:100%;border-bottom:1px solid #000;}',
+      '& .fs-c{min-width:0;padding:4px 6px;border-right:1px solid #000;overflow-wrap:anywhere;}',
+      '& .fs-c:last-child{border-right:0;}',
+      '& .fs-vendor{text-align:center;padding:6px;}',
+      '& .fs-co{color:#c0392b;font-weight:800;font-size:20px;}',
+      '& .fs-ad{color:#c0392b;font-weight:700;font-size:10px;}',
+      '& .fs-gst{color:#1f4e8c;font-weight:700;margin-top:3px;}',
+      '& .fs-meta{padding:0;border:1.5px solid #000;}',
+      '& .fs-m{padding:5px 9px;min-height:25px;border-bottom:1px solid #000;}',
+      '& .fs-m:last-child{border-bottom:0;}',
+      '& .fs-head{background:#f2f2f2;}',
+      '& .fs-h{text-align:center;font-weight:700;font-size:9.5px;padding:4px 2px;}',
+      '& .fs-n{text-align:right;} & .fs-m2{text-align:center;}',
+      '& .fs-total{font-weight:800;}',
+      '& .fs-num{white-space:nowrap;overflow-wrap:normal;padding-left:2px;padding-right:4px;font-size:9.5px;letter-spacing:-.01em;}',
+      '& .fs-bt{font-size:9.5px;}',
+      '& .fs-half{flex:0 0 50%;min-width:0;} & .fs-half:first-child{border-right:1.5px solid #000;}',
+      '& .fs-half:first-child .fs-r:last-child{border-bottom:1px solid #000;} & .fs-half:last-child .fs-r:last-child{border-bottom:0;}',
+      '& .fs-words{padding:8px 6px;}',
+      '& .fs-sign{height:240px;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-end;padding:0 16px 8px;}',
+      '& .fs-for{color:#1f4e8c;font-weight:700;font-size:12px;margin-bottom:30px;text-align:right;}',
+      '& .fs-line{min-width:168px;border-top:2px solid #000;padding-top:8px;text-align:center;font-weight:700;}'
+    ].join('\n').replace(/& /g, P + ' ').replace(/&\{/g, P + '{');
+  }
+
   function build(d, T) {
+    if (T.custom) return T.custom(d);
     var h = '<div class="alm-sheet alm-t-' + T.id + '">';
     h += header(d, T) + party(d, T);
     h += (T.tbl && T.tbl.stack) ? itemsStack(d) : itemsTable(d, T.tbl || {});
@@ -5489,6 +5559,7 @@ document.addEventListener('keydown', function(e){ if(e.key === 'Escape'){ const 
   /* each template = layout switches + a small theme; the CSS is generated from the theme (see themeCss) */
   var TPLS = [
     { id: 'classic', name: 'Classic Tax Invoice', desc: 'The original boxed layout (default)', passthrough: true },
+    { id: 'full_sign', name: 'Full Signature Box', desc: 'Boxed GST bill with large signature area', custom: buildFullSign },
     { id: 'compact_gst', name: 'Simple / Compact GST', desc: 'Dense single-page GST bill', hdr: 'center', party: 'inline', tbl: { merge: true }, bottom: 'side', foot: 'split',
       th: { font: SEG, ink: '#111', accent: '#1f4e8c', co: '#1f4e8c', headBg: '#eef2f7', headFg: '#111', line: '#9aa5b1', zebra: 0, grid: 'h', title: 'plain', box: '1px solid #9aa5b1', size: 10.5, pad: 8 } },
     { id: 'detailed_tax', name: 'Detailed Tax Invoice (Bank · Work · Panchayat)', desc: 'Every detail boxed: work, panchayat, bank, tax', hdr: 'split', party: 'lines', tbl: {}, bottom: 'side', foot: 'split',
@@ -5604,6 +5675,7 @@ document.addEventListener('keydown', function(e){ if(e.key === 'Escape'){ const 
     var out = [BASE_CSS, '#invoiceArea .alm-sheet{background:#fff;}'];
     TPLS.forEach(function (t) {
       if (t.passthrough) return;
+      if (t.custom) { out.push(fullSignCss('.alm-t-' + t.id), fullSignCss('#invoiceArea .alm-t-' + t.id)); return; }
       var css = themeCss(t);
       out.push(css.replace(/&/g, '.alm-t-' + t.id));
       out.push(css.replace(/&/g, '#invoiceArea .alm-t-' + t.id));
