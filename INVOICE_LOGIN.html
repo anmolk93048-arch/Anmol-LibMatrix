@@ -1550,6 +1550,7 @@ html[data-theme="dark"] .otp-link{color:#9ec5ff}
       📂 Saved Bills (<span id="savedCount">0</span>)
     </button>
     <button type="button" onclick="resetForm()" class="act-btn border border-gray-400 text-gray-700 hover:bg-gray-100">Reset Factory All</button>
+    <button type="button" id="almTplBtn" onclick="ALMTPL.openPicker()" title="Choose the invoice template used for Generate, Print and PDF" class="act-btn border border-purple-600 text-purple-700 hover:bg-purple-50">🎨 Template</button>
     <button type="button" id="saveBillBtn" onclick="generateInvoice('save')" class="act-btn border border-[var(--gov-blue)] text-[var(--gov-blue)] hover:bg-blue-50">☁️ Save / Update Invoice</button>
     <button type="button" id="generateInvoiceBtn" onclick="generateInvoice('generate')" class="act-btn border border-[var(--gov-green)] bg-[var(--gov-green)] text-white hover:bg-green-700">
       🖨️ Generate Invoice &amp; Print
@@ -1633,6 +1634,8 @@ html[data-theme="dark"] .otp-link{color:#9ec5ff}
   <div id="invoiceViewerBar">
     <strong id="invoiceViewerTitle" style="flex:1;min-width:200px;font-size:14px;color:#065f46"></strong>
     <button type="button" class="ivb" onclick="printInvoiceNow()">🖨️ Print Invoice</button>
+    <button type="button" class="ivb" style="background:#0369a1;border-color:#0369a1" onclick="ALMTPL.edit()" title="Close this popup and edit the bill">✏️ Edit</button>
+    <button type="button" class="ivb" style="background:#6d28d9;border-color:#6d28d9" onclick="ALMTPL.openPicker()" title="Change the invoice template">🎨 Template</button>
     <button type="button" class="ivb" style="background:#0f6e56;border-color:#0f6e56" onclick="savePdfInvoiceNow(this)">⬇️ Save PDF</button>
     <button type="button" class="ivb back" onclick="BACK_RESET_NEW_BILL()">← Back</button>
     <button type="button" class="ivb close" onclick="closeInvoiceViewer()">✕ Close</button>
@@ -5250,5 +5253,533 @@ document.addEventListener('keydown', function(e){ if(e.key === 'Escape'){ const 
 </script>
 <!-- ===================== END HELP & GUIDELINES PANEL ===================== -->
 
+
+<script id="alm-invoice-templates">
+/* ============================================================================
+   ALM Invoice Templates  —  shared by Invoice Session A and Invoice Session B
+   ----------------------------------------------------------------------------
+   • RENDER-ONLY.  The existing code keeps filling / calculating the invoice exactly as before.
+     This script only READS the finished invoice (text already on screen) and re-draws it in the
+     template the user picked.  No amount, tax, round-off, field or setting is touched.
+   • 15 templates.  "classic" = the original layout, left completely untouched.
+   • The chosen template is used by the viewer, Print and Save-PDF (all of them print #invoiceArea).
+   • The chosen template id is stored together with the bill (Session A: bill JSON key
+     "invoiceTemplate"; Session B: inside the bill's company snapshot) and is applied again when
+     the saved bill is re-opened / printed / downloaded.
+   • Save-popup → Edit fix: pressing Edit closes the invoice popup at once and shows the edit form.
+   ============================================================================ */
+(function () {
+  'use strict';
+  if (window.ALMTPL) return;
+
+  var SESS = document.getElementById('inv-businessName') ? 'A' : 'B';
+  var KEY = 'alm_invoice_tpl_v1_' + SESS;
+  var DEFAULT_ID = 'classic';
+
+  function $(id) { return document.getElementById(id); }
+  function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function txt(id) { var e = $(id); return e ? String(e.textContent || '').replace(/\u00a0/g, ' ').trim() : ''; }
+  function isHidden(id) { var e = $(id); return !e || e.classList.contains('hidden') || e.style.display === 'none'; }
+
+  /* ───────────────────────── 1. READ the finished invoice (no calculation here) ───────────────────────── */
+  function headKey(h) {
+    h = String(h || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    if (/^sl/.test(h)) return 'sl';
+    if (/particular/.test(h)) return 'name';
+    if (/hsn/.test(h)) return 'hsn';
+    if (/^qty|^quantity/.test(h)) return 'qty';
+    if (/^unit/.test(h)) return 'unit';
+    if (/^rate/.test(h)) return 'rate';
+    if (/^taxable/.test(h)) return 'taxable';
+    if (/^cgst amount/.test(h)) return 'cgstAmt';
+    if (/^cgst/.test(h)) return 'cgstPct';
+    if (/^sgst amount/.test(h)) return 'sgstAmt';
+    if (/^sgst/.test(h)) return 'sgstPct';
+    if (/^total/.test(h)) return 'total';
+    return h;
+  }
+  function readItems(tbodyId) {
+    var tb = $(tbodyId), out = { keys: [], heads: {}, rows: [] };
+    if (!tb) return out;
+    var table = tb.closest('table');
+    var ths = table ? table.querySelectorAll('thead th') : [];
+    Array.prototype.forEach.call(ths, function (th) {
+      var label = th.innerHTML.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+      var k = headKey(label); out.keys.push(k); out.heads[k] = label;
+    });
+    Array.prototype.forEach.call(tb.querySelectorAll('tr'), function (tr) {
+      var o = {};
+      Array.prototype.forEach.call(tr.children, function (td, i) { o[out.keys[i] || ('c' + i)] = String(td.textContent || '').trim(); });
+      out.rows.push(o);
+    });
+    return out;
+  }
+
+  function readA() {
+    var it = readItems('inv-materialRows');
+    var tax = [['Taxable Amount', txt('inv-boxTaxable')], ['CGST', txt('inv-boxCgst')], ['SGST', txt('inv-boxSgst')]];
+    if (!isHidden('inv-boxTdsCgstRow')) tax.push(['TDS on CGST', txt('inv-boxTdsCgst')]);
+    if (!isHidden('inv-boxTdsSgstRow')) tax.push(['TDS on SGST', txt('inv-boxTdsSgst')]);
+    tax.push(['Royalty & SF', txt('inv-boxRoyalty')], ['Total Amount', txt('inv-boxTotal')], ['Round off', txt('inv-boxRound')]);
+    return {
+      sess: 'A',
+      vendor: { name: txt('inv-businessName'), address: txt('inv-vendorAddress'), gstin: txt('inv-gstin'), mobile: txt('inv-mobile') },
+      meta: [['Invoice No', txt('inv-billNo')], ['Invoice Date', txt('inv-billDate')], ['Transportation Mode', txt('inv-transportMode')], ['Vehicle No', txt('inv-vehicleNo')]],
+      party: [['Work Name', txt('inv-customerName')], ['Work Code', txt('inv-scheme')], ['Panchayat', txt('inv-panchayat')], ['Block', txt('inv-block')], ['District', txt('inv-district')]],
+      items: it,
+      foot: { taxable: txt('inv-totalTaxable'), cgst: txt('inv-cgst'), sgst: txt('inv-sgst'), total: txt('inv-grandTotal') },
+      tax: tax, grand: txt('inv-boxGrand'),
+      bank: { holder: txt('inv-businessName3'), rows: [['Bank Name', txt('inv-bankName')], ['Account Holder', txt('inv-branch')], ['IFSC Code', txt('inv-ifsc')], ['A/C No.', txt('inv-acNo')]] },
+      words: txt('inv-amountWords'), signFor: txt('inv-businessName2')
+    };
+  }
+  function readB() {
+    var it = readItems('i-rows');
+    return {
+      sess: 'B',
+      vendor: { name: txt('i-company'), address: txt('i-address'), gstin: txt('i-gstin'), mobile: txt('i-mobile') },
+      meta: [['Invoice No', txt('i-billNo')], ['Invoice Date', txt('i-date')], ['Transportation Mode', txt('i-transport')], ['Vehicle No', txt('i-vehicle')], ['Payment Mode', txt('i-pay')]],
+      party: [['Customer Name', txt('i-customer')], ['Block', txt('i-block')], ['District', txt('i-district')]],
+      items: it,
+      foot: { taxable: txt('i-tTax'), cgst: txt('i-tCgst'), sgst: txt('i-tSgst'), total: txt('i-tGrand') },
+      tax: [['Taxable Amount', txt('i-bTax')], ['CGST', txt('i-bCgst')], ['SGST', txt('i-bSgst')], ['Total Amount', txt('i-bTotal')], ['Round off', txt('i-bRound')]],
+      grand: txt('i-bGrand'),
+      bank: { holder: txt('i-company2'), rows: [['Bank Name', txt('i-bank')], ['Branch', txt('i-branch')], ['IFSC Code', txt('i-ifsc')], ['A/C No.', txt('i-acc')]] },
+      words: txt('i-words'), signFor: txt('i-company3')
+    };
+  }
+  function read() { return SESS === 'A' ? readA() : readB(); }
+
+  /* sample data for the picker previews (used only when no real invoice is on screen) */
+  function sample() {
+    var rows = [
+      { sl: '1', name: 'Steel Almirah (Heavy)', hsn: '9403', qty: '4', unit: 'Nos', rate: '9,500.00', taxable: '38,000.00', cgstPct: '9%', cgstAmt: '3,420.00', sgstPct: '9%', sgstAmt: '3,420.00', total: '44,840.00' },
+      { sl: '2', name: 'Library Table 6 ft', hsn: '9403', qty: '6', unit: 'Nos', rate: '4,200.00', taxable: '25,200.00', cgstPct: '9%', cgstAmt: '2,268.00', sgstPct: '9%', sgstAmt: '2,268.00', total: '29,736.00' },
+      { sl: '3', name: 'Reading Chair', hsn: '9401', qty: '12', unit: 'Nos', rate: '1,350.00', taxable: '16,200.00', cgstPct: '9%', cgstAmt: '1,458.00', sgstPct: '9%', sgstAmt: '1,458.00', total: '19,116.00' }
+    ];
+    var A = SESS === 'A';
+    return {
+      sess: SESS,
+      vendor: { name: 'Sample Traders & Co.', address: 'Main Road, Muzaffarpur, Bihar - 842001', gstin: '10ABCDE1234F1Z5', mobile: '9876543210' },
+      meta: [['Invoice No', 'INV-101'], ['Invoice Date', '04-12-2026'], ['Transportation Mode', 'By Road'], ['Vehicle No', 'BR06 AB 1234']].concat(A ? [] : [['Payment Mode', 'Cash']]),
+      party: A ? [['Work Name', 'Library Furniture Supply'], ['Work Code', 'WC-2026-118'], ['Panchayat', 'Rampur'], ['Block', 'Kanti'], ['District', 'Muzaffarpur']]
+               : [['Customer Name', 'Rampur Gram Panchayat'], ['Block', 'Kanti'], ['District', 'Muzaffarpur']],
+      items: { keys: ['sl', 'name', 'hsn', 'qty', 'unit', 'rate', 'taxable', 'cgstPct', 'cgstAmt', 'sgstPct', 'sgstAmt', 'total'],
+               heads: { sl: 'Sl. No.', name: 'Particulars', hsn: 'HSN/SAC', qty: 'Quantity', unit: 'Unit', rate: 'Rate', taxable: 'Taxable Amount', cgstPct: 'CGST', cgstAmt: 'CGST Amount', sgstPct: 'SGST', sgstAmt: 'SGST Amount', total: 'Total Amount' },
+               rows: rows },
+      foot: { taxable: '79,400.00', cgst: '7,146.00', sgst: '7,146.00', total: '93,692.00' },
+      tax: [['Taxable Amount', '79,400.00'], ['CGST', '7,146.00'], ['SGST', '7,146.00'], ['Total Amount', '93,692.00'], ['Round off', '0.00']],
+      grand: '93,692.00',
+      bank: { holder: 'Sample Traders & Co.', rows: [['Bank Name', 'State Bank of India'], [A ? 'Account Holder' : 'Branch', A ? 'Sample Traders' : 'Muzaffarpur'], ['IFSC Code', 'SBIN0000001'], ['A/C No.', '00112233445']] },
+      words: 'Ninety three thousand six hundred ninety two only', signFor: 'Sample Traders & Co.'
+    };
+  }
+
+  /* ───────────────────────── 2. BUILD blocks (div / flex only — immune to the page's table CSS) ───────────────────────── */
+  var W = { sl: 4, hsn: 8, qty: 8, unit: 6, rate: 9, taxable: 11, cgstPct: 6, cgstAmt: 9, sgstPct: 6, sgstAmt: 9, total: 11, cgst: 12, sgst: 12 };
+  var NUMERIC = { qty: 1, rate: 1, taxable: 1, cgstAmt: 1, sgstAmt: 1, total: 1, cgst: 1, sgst: 1 };
+
+  function colPlan(d, T) {
+    var out = [], seen = {};
+    d.items.keys.forEach(function (k) { if (!seen[k]) { seen[k] = 1; out.push(k); } });
+    if (T.merge) {   // CGST / SGST % + amount merged into one column each
+      out = out.filter(function (k) { return k !== 'cgstPct' && k !== 'sgstPct' && k !== 'cgstAmt' && k !== 'sgstAmt'; });
+      if (seen.cgstAmt) { var i = out.indexOf('total'); out.splice(i < 0 ? out.length : i, 0, 'cgst', 'sgst'); }
+    }
+    if (T.noSl) out = out.filter(function (k) { return k !== 'sl'; });
+    var sum = 0; out.forEach(function (k) { if (k !== 'name') sum += W[k] || 8; });
+    var k2 = sum > 82 ? 82 / sum : 1, w = {};
+    out.forEach(function (k) { if (k !== 'name') { w[k] = (W[k] || 8) * k2; } });
+    var used = 0; Object.keys(w).forEach(function (k) { used += w[k]; });
+    w.name = 100 - used;
+    return { cols: out, w: w };
+  }
+  function cellVal(r, k) {
+    if (k === 'cgst') return '<span class="at-sub">' + esc(r.cgstPct || '') + '</span>' + esc(r.cgstAmt || '');
+    if (k === 'sgst') return '<span class="at-sub">' + esc(r.sgstPct || '') + '</span>' + esc(r.sgstAmt || '');
+    return esc(r[k] == null ? '' : r[k]);
+  }
+  function headLabel(d, k) {
+    if (k === 'cgst') return 'CGST'; if (k === 'sgst') return 'SGST';
+    return esc((d.items.heads[k] || k).replace(/Sl\.? ?No\.?/i, 'Sl.').replace('Particulars / Description', 'Particulars'));
+  }
+  function cellCls(k) { return 'at-c ' + (k === 'name' ? 'at-l' : (NUMERIC[k] ? 'at-n' : 'at-m')); }
+
+  function itemsTable(d, T) {
+    var p = colPlan(d, T), cols = p.cols, w = p.w;
+    function cell(k, html, extra) { return '<div class="' + cellCls(k) + (extra || '') + '" style="flex:0 0 ' + w[k].toFixed(2) + '%;max-width:' + w[k].toFixed(2) + '%">' + html + '</div>'; }
+    var head = '<div class="at-ih at-row">' + cols.map(function (k) { return cell(k, headLabel(d, k), ' at-hc'); }).join('') + '</div>';
+    var body = d.items.rows.map(function (r, i) {
+      return '<div class="at-ir at-row' + (i % 2 ? ' at-odd' : '') + '">' + cols.map(function (k) { return cell(k, cellVal(r, k)); }).join('') + '</div>';
+    }).join('');
+    // footer ("Total :-") row: label spans everything left of the taxable column
+    var pre = 0, seenTax = false;
+    cols.forEach(function (k) { if (k === 'taxable') seenTax = true; if (!seenTax) pre += w[k]; });
+    var f = d.foot, fcells = '', after = false;
+    cols.forEach(function (k) {
+      if (k === 'taxable') after = true;
+      if (!after) return;                                  // columns left of "Taxable" are covered by the "Total :-" label cell
+      if (k === 'taxable') fcells += cell(k, esc(f.taxable));
+      else if (k === 'cgstAmt' || k === 'cgst') fcells += cell(k, esc(f.cgst));
+      else if (k === 'sgstAmt' || k === 'sgst') fcells += cell(k, esc(f.sgst));
+      else if (k === 'total') fcells += cell(k, esc(f.total));
+      else fcells += cell(k, '');
+    });
+    var foot = '<div class="at-if at-row"><div class="at-c at-n" style="flex:0 0 ' + pre.toFixed(2) + '%;max-width:' + pre.toFixed(2) + '%">Total :-</div>' + fcells + '</div>';
+    return '<div class="at-items">' + head + body + foot + '</div>';
+  }
+  /* thermal / receipt style item list */
+  function itemsStack(d) {
+    return '<div class="at-items">' + d.items.rows.map(function (r) {
+      var q = (r.qty || '') + (r.unit ? ' ' + r.unit : '');
+      return '<div class="at-si"><div class="at-sn">' + esc((r.sl ? r.sl + '. ' : '') + (r.name || '')) + '</div>'
+        + '<div class="at-sl2"><span>' + esc(q) + ' × ' + esc(r.rate || '') + '</span><span>' + esc(r.total || '') + '</span></div></div>';
+    }).join('') + '</div>';
+  }
+
+  function kv(rows, cls) { return rows.filter(function (r) { return r[1] !== '' && r[1] != null; }).map(function (r) { return '<div class="' + cls + '"><span class="at-k">' + esc(r[0]) + '</span><span class="at-v">' + esc(r[1]) + '</span></div>'; }).join(''); }
+  function contact(v) { return (v.gstin ? '<span><b>GSTIN :</b> ' + esc(v.gstin) + '</span>' : '') + (v.mobile ? '<span><b>Mob :</b> ' + esc(v.mobile) + '</span>' : ''); }
+  var TITLE = '<div class="at-title">TAX INVOICE</div>';
+
+  function header(d, T) {
+    var v = d.vendor, co = '<div class="at-co">' + esc(v.name) + '</div>', ad = v.address ? '<div class="at-addr">' + esc(v.address) + '</div>' : '', ct = '<div class="at-ct">' + contact(v) + '</div>';
+    switch (T.hdr) {
+      case 'split':
+        return TITLE + '<div class="at-hd at-split"><div class="at-hl">' + co + ad + ct + '</div><div class="at-hr">' + kv(d.meta, 'at-mrow') + '</div></div>';
+      case 'band':
+        return '<div class="at-band"><div class="at-bandl">' + co + ad + ct + '</div><div class="at-bandr">' + TITLE + '</div></div><div class="at-chips">' + d.meta.map(function (m) { return '<div class="at-chip"><span class="at-k">' + esc(m[0]) + '</span><span class="at-v">' + esc(m[1]) + '</span></div>'; }).join('') + '</div>';
+      case 'left':
+        return '<div class="at-hd at-left"><div class="at-hl">' + co + ad + ct + '</div><div class="at-hr">' + TITLE + '<div class="at-metabox">' + kv(d.meta, 'at-mrow') + '</div></div></div>';
+      case 'receipt':
+        return '<div class="at-hd at-rc">' + co + ad + ct + TITLE + '</div><div class="at-meta">' + kv(d.meta, 'at-mrow') + '</div>';
+      case 'tally':
+        return TITLE + '<div class="at-tally"><div class="at-hl">' + co + ad + ct + '</div><div class="at-hr">' + kv(d.meta, 'at-mrow') + '</div></div>';
+      default: /* center */
+        return TITLE + '<div class="at-hd at-center">' + co + ad + ct + '</div><div class="at-meta at-metarow">' + d.meta.map(function (m) { return '<div class="at-chip"><span class="at-k">' + esc(m[0]) + ' :-</span><span class="at-v">' + esc(m[1]) + '</span></div>'; }).join('') + '</div>';
+    }
+  }
+  function party(d, T) {
+    var rows = d.party.filter(function (r) { return r[1] !== ''; }); if (!rows.length) return '';
+    if (T.party === 'cards') return '<div class="at-party at-cards">' + rows.map(function (r) { return '<div class="at-card"><span class="at-k">' + esc(r[0]) + '</span><span class="at-v">' + esc(r[1]) + '</span></div>'; }).join('') + '</div>';
+    if (T.party === 'inline') return '<div class="at-party at-inline">' + rows.map(function (r) { return '<span class="at-pi"><b>' + esc(r[0]) + ' :-</b> ' + esc(r[1]) + '</span>'; }).join('') + '</div>';
+    if (T.party === 'grid2') return '<div class="at-party at-grid2">' + rows.map(function (r) { return '<div class="at-g"><span class="at-k">' + esc(r[0]) + '</span><span class="at-v">' + esc(r[1]) + '</span></div>'; }).join('') + '</div>';
+    return '<div class="at-party at-lines">' + rows.map(function (r) { return '<div class="at-pl"><span class="at-k">' + esc(r[0]) + ' :-</span><span class="at-v">' + esc(r[1]) + '</span></div>'; }).join('') + '</div>';
+  }
+  function bankBox(d) { return '<div class="at-bank"><div class="at-bh">' + esc(d.bank.holder) + '</div>' + kv(d.bank.rows, 'at-brow') + '</div>'; }
+  function taxBox(d) { return '<div class="at-tax">' + kv(d.tax, 'at-trow') + '<div class="at-trow at-grand"><span class="at-k">INVOICE TOTAL</span><span class="at-v">' + esc(d.grand) + '</span></div></div>'; }
+  function wordsSign(d, T) {
+    var w = '<div class="at-words"><b>Amount in Word :-</b> ' + esc(d.words) + '</div>';
+    var s = '<div class="at-sign"><div class="at-for">For ' + esc(d.signFor) + '</div><div class="at-line">Authorized Signature</div></div>';
+    return '<div class="at-foot ' + (T.foot === 'stack' ? 'at-fstack' : 'at-fsplit') + '">' + w + s + '</div>';
+  }
+
+  function build(d, T) {
+    var h = '<div class="alm-sheet alm-t-' + T.id + '">';
+    h += header(d, T) + party(d, T);
+    h += (T.tbl && T.tbl.stack) ? itemsStack(d) : itemsTable(d, T.tbl || {});
+    if (T.bottom === 'stack') h += bankBox(d) + taxBox(d);
+    else h += '<div class="at-bottom">' + bankBox(d) + taxBox(d) + '</div>';
+    h += wordsSign(d, T);
+    if (T.decl) h += '<div class="at-decl">' + T.decl + '</div>';
+    return h + '</div>';
+  }
+
+  /* ───────────────────────── 3. THE 15 TEMPLATES ───────────────────────── */
+  var SEG = "'Segoe UI',Tahoma,Verdana,sans-serif", SERIF = "Georgia,'Times New Roman',serif", MONO = "'Courier New',Consolas,monospace", ARIAL = "Arial,Helvetica,sans-serif";
+  /* each template = layout switches + a small theme; the CSS is generated from the theme (see themeCss) */
+  var TPLS = [
+    { id: 'classic', name: 'Classic Tax Invoice', desc: 'The original boxed layout (default)', passthrough: true },
+    { id: 'compact_gst', name: 'Simple / Compact GST', desc: 'Dense single-page GST bill', hdr: 'center', party: 'inline', tbl: { merge: true }, bottom: 'side', foot: 'split',
+      th: { font: SEG, ink: '#111', accent: '#1f4e8c', co: '#1f4e8c', headBg: '#eef2f7', headFg: '#111', line: '#9aa5b1', zebra: 0, grid: 'h', title: 'plain', box: '1px solid #9aa5b1', size: 10.5, pad: 8 } },
+    { id: 'detailed_tax', name: 'Detailed Tax Invoice (Bank · Work · Panchayat)', desc: 'Every detail boxed: work, panchayat, bank, tax', hdr: 'split', party: 'lines', tbl: {}, bottom: 'side', foot: 'split',
+      decl: 'Certified that the particulars given above are true and correct and the amount indicated represents the price actually charged.',
+      th: { font: SEG, ink: '#000', accent: '#000', co: '#c0392b', headBg: '#f2f2f2', headFg: '#000', line: '#000', zebra: 0, grid: 'all', title: 'plain', box: '1px solid #000', size: 11, pad: 8, boxes: 1 } },
+    { id: 'modern_blue', name: 'Modern Blue', desc: 'Blue header band, soft zebra rows', hdr: 'band', party: 'grid2', tbl: { merge: true }, bottom: 'side', foot: 'split',
+      th: { font: SEG, ink: '#1e293b', accent: '#2563eb', co: '#ffffff', headBg: '#2563eb', headFg: '#fff', line: '#dbe3ef', zebra: '#f3f7ff', grid: 'h', title: 'band', box: 'none', size: 11, pad: 0, band: '#1d4ed8', radius: 6 } },
+    { id: 'modern_green', name: 'Modern Emerald', desc: 'Green accents, rounded cards', hdr: 'left', party: 'cards', tbl: {}, bottom: 'side', foot: 'split',
+      th: { font: SEG, ink: '#14281d', accent: '#059669', co: '#047857', headBg: '#059669', headFg: '#fff', line: '#cfe9dc', zebra: '#f2fbf6', grid: 'h', title: 'pill', box: 'none', size: 11, pad: 8, radius: 8, cardBg: '#f2fbf6' } },
+    { id: 'minimal', name: 'Minimal Clean', desc: 'Light, airy, thin lines only', hdr: 'left', party: 'grid2', tbl: { merge: true }, bottom: 'side', foot: 'split',
+      th: { font: SEG, ink: '#222', accent: '#111', co: '#111', headBg: 'transparent', headFg: '#555', line: '#d9d9d9', zebra: 0, grid: 'h', title: 'light', box: 'none', size: 11, pad: 10, headLine: '2px solid #222' } },
+    { id: 'classic_serif', name: 'Classic Serif', desc: 'Traditional serif, double border', hdr: 'center', party: 'lines', tbl: {}, bottom: 'side', foot: 'split',
+      th: { font: SERIF, ink: '#1a1a1a', accent: '#1a1a1a', co: '#1a1a1a', headBg: '#f4efe6', headFg: '#1a1a1a', line: '#6b5d45', zebra: 0, grid: 'all', title: 'underline', box: '4px double #6b5d45', size: 11.5, pad: 10 } },
+    { id: 'bold_dark', name: 'Bold Dark Header', desc: 'Charcoal header, strong contrast', hdr: 'band', party: 'inline', tbl: {}, bottom: 'side', foot: 'split',
+      th: { font: ARIAL, ink: '#111', accent: '#f59e0b', co: '#ffffff', headBg: '#1f2937', headFg: '#fff', line: '#d1d5db', zebra: '#f9fafb', grid: 'h', title: 'band', box: 'none', size: 11, pad: 0, band: '#1f2937', radius: 0, grandFg: '#111', forColor: '#1f2937' } },
+    { id: 'tally', name: 'Tally Prime Style', desc: 'Black & white ledger grid like Tally', hdr: 'tally', party: 'lines', tbl: {}, bottom: 'side', foot: 'stack',
+      decl: '<b>Declaration:</b> We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.<div class="at-cj">This is a Computer Generated Invoice</div>',
+      th: { font: ARIAL, ink: '#000', accent: '#000', co: '#000', headBg: '#fff', headFg: '#000', line: '#000', zebra: 0, grid: 'all', title: 'center-plain', box: '1px solid #000', size: 10.5, pad: 6, tallyBox: 1 } },
+    { id: 'thermal', name: 'Thermal Receipt', desc: 'Narrow 80 mm slip, monospace', hdr: 'receipt', party: 'lines', tbl: { stack: 1 }, bottom: 'stack', foot: 'stack',
+      decl: '*** THANK YOU · VISIT AGAIN ***',
+      th: { font: MONO, ink: '#000', accent: '#000', co: '#000', headBg: '#fff', headFg: '#000', line: '#000', zebra: 0, grid: 'dash', title: 'center-plain', box: 'none', size: 11, pad: 6, narrow: 300 } },
+    { id: 'corporate_navy', name: 'Corporate Navy & Gold', desc: 'Navy bar with gold highlight', hdr: 'left', party: 'cards', tbl: {}, bottom: 'side', foot: 'split',
+      th: { font: SEG, ink: '#0b2545', accent: '#b8860b', co: '#0b2545', headBg: '#0b2545', headFg: '#fff', line: '#c9d3e0', zebra: '#f6f8fb', grid: 'h', title: 'gold', box: '2px solid #0b2545', size: 11, pad: 8, radius: 0, cardBg: '#f6f8fb' } },
+    { id: 'royal_maroon', name: 'Royal Maroon', desc: 'Traditional maroon & gold vendor bill', hdr: 'center', party: 'lines', tbl: {}, bottom: 'side', foot: 'split',
+      th: { font: SERIF, ink: '#3b0d0d', accent: '#7a1f1f', co: '#7a1f1f', headBg: '#7a1f1f', headFg: '#fff6e0', line: '#b08d57', zebra: '#fff9ec', grid: 'all', title: 'ribbon', box: '3px double #7a1f1f', size: 11.5, pad: 10 } },
+    { id: 'split_color', name: 'Two-Tone Split', desc: 'Split header with coloured side panel', hdr: 'split', party: 'grid2', tbl: { merge: true }, bottom: 'side', foot: 'split',
+      th: { font: SEG, ink: '#1f2430', accent: '#7c3aed', co: '#6d28d9', headBg: '#6d28d9', headFg: '#fff', line: '#e4dcf7', zebra: '#faf7ff', grid: 'h', title: 'pill', box: 'none', size: 11, pad: 8, radius: 8 } },
+    { id: 'ledger_grid', name: 'Govt. Form Grid', desc: 'Every cell bordered, grey label cells', hdr: 'tally', party: 'lines', tbl: {}, bottom: 'side', foot: 'split',
+      th: { font: SEG, ink: '#000', accent: '#000', co: '#111', headBg: '#d9d9d9', headFg: '#000', line: '#444', zebra: 0, grid: 'all', title: 'center-plain', box: '2px solid #444', size: 10.5, pad: 6, labelBg: '#efefef', tallyBox: 1 } },
+    { id: 'bill_orange', name: 'Bill-Book Orange', desc: 'Warm orange cash-memo style', hdr: 'left', party: 'inline', tbl: {}, bottom: 'side', foot: 'split',
+      th: { font: SEG, ink: '#3a2412', accent: '#ea580c', co: '#c2410c', headBg: '#ea580c', headFg: '#fff', line: '#f3c9a8', zebra: '#fff6ee', grid: 'all', title: 'ribbon', box: '2px solid #ea580c', size: 11, pad: 8, radius: 0 } }
+  ];
+  var BYID = {}; TPLS.forEach(function (t) { BYID[t.id] = t; });
+  function valid(id) { id = String(id || '').toLowerCase(); return BYID[id] ? id : ''; }
+
+  /* CSS generated from the theme.  Every rule is emitted twice: once for the picker previews (.alm-t-x)
+     and once under #invoiceArea (to out-rank the page's own "#invoiceArea td/th" rules). */
+  function themeCss(t) {
+    var T = t.th, P = '&', L = T.grid, line = T.line, sz = T.size, rad = T.radius || 0;
+    var s = [];
+    s.push(P + '{font-family:' + T.font + ';color:' + T.ink + ';font-size:' + sz + 'px;border:' + (T.box || 'none') + ';padding:' + (T.pad || 0) + 'px;' + (T.narrow ? 'width:' + T.narrow + 'px;margin:0 auto;' : '') + '}');
+    // title
+    var tt = {
+      plain: 'text-align:center;font-weight:800;letter-spacing:.12em;font-size:' + (sz + 4) + 'px;margin:0 0 6px;',
+      'center-plain': 'text-align:center;font-weight:800;letter-spacing:.14em;font-size:' + (sz + 3) + 'px;margin:0 0 5px;',
+      light: 'font-weight:300;letter-spacing:.3em;font-size:' + (sz + 5) + 'px;color:#888;margin:0 0 4px;',
+      underline: 'text-align:center;font-weight:700;letter-spacing:.2em;font-size:' + (sz + 4) + 'px;margin:0 0 8px;padding-bottom:4px;border-bottom:1px solid ' + line + ';',
+      band: 'font-weight:800;letter-spacing:.18em;font-size:' + (sz + 5) + 'px;color:' + (T.accent) + ';text-align:right;',
+      pill: 'display:inline-block;background:' + T.accent + ';color:#fff;font-weight:800;letter-spacing:.14em;font-size:' + sz + 'px;padding:3px 14px;border-radius:14px;margin:0 0 6px;',
+      gold: 'font-weight:800;letter-spacing:.18em;font-size:' + (sz + 4) + 'px;color:' + T.accent + ';border-bottom:2px solid ' + T.accent + ';display:inline-block;margin:0 0 6px;padding-bottom:2px;',
+      ribbon: 'text-align:center;background:' + T.accent + ';color:' + (T.headFg || '#fff') + ';font-weight:800;letter-spacing:.2em;font-size:' + (sz + 2) + 'px;padding:4px 0;margin:0 0 6px;'
+    };
+    s.push(P + ' .at-title{' + (tt[T.title] || tt.plain) + '}');
+    // header pieces
+    s.push(P + ' .at-co{font-weight:800;font-size:' + (sz + 9) + 'px;line-height:1.15;color:' + T.co + ';word-break:break-word;}');
+    s.push(P + ' .at-addr{margin-top:2px;opacity:.85;word-break:break-word;}');
+    s.push(P + ' .at-ct{margin-top:3px;display:flex;flex-wrap:wrap;gap:4px 14px;}');
+    s.push(P + ' .at-center{text-align:center;} ' + P + ' .at-center .at-ct{justify-content:center;}');
+    s.push(P + ' .at-split,' + P + ' .at-left,' + P + ' .at-tally{display:flex;gap:10px;align-items:stretch;margin-bottom:6px;}');
+    s.push(P + ' .at-hl{flex:1 1 56%;min-width:0;} ' + P + ' .at-hr{flex:1 1 44%;min-width:0;}');
+    s.push(P + ' .at-mrow{display:flex;justify-content:space-between;gap:8px;padding:2px 0;} ' + P + ' .at-mrow .at-k{opacity:.75;} ' + P + ' .at-mrow .at-v{font-weight:700;text-align:right;}');
+    s.push(P + ' .at-metarow{display:flex;flex-wrap:wrap;gap:4px 18px;justify-content:center;margin:6px 0;} ' + P + ' .at-chip{display:inline-flex;gap:5px;} ' + P + ' .at-chip .at-v{font-weight:700;}');
+    if (t.hdr === 'split') s.push(P + ' .at-hr{border:1px solid ' + line + ';padding:5px 8px;' + (rad ? 'border-radius:' + rad + 'px;' : '') + (T.accent && T.zebra ? 'background:' + T.zebra + ';' : '') + '}');
+    if (t.hdr === 'left') s.push(P + ' .at-hr{text-align:right;} ' + P + ' .at-metabox{text-align:left;margin-top:4px;border-left:3px solid ' + T.accent + ';padding-left:8px;}');
+    if (t.hdr === 'tally') {
+      s.push(P + ' .at-tally{border:1px solid ' + line + ';gap:0;margin-bottom:0;} ' + P + ' .at-hl{padding:6px 8px;border-right:1px solid ' + line + ';' + (T.labelBg ? 'background:' + T.labelBg + ';' : '') + '} ' + P + ' .at-hr{padding:4px 8px;}');
+      s.push(P + ' .at-co{font-size:' + (sz + 6) + 'px;}');
+    }
+    // band header
+    s.push(P + ' .at-band{display:flex;justify-content:space-between;align-items:center;gap:10px;background:' + (T.band || T.accent) + ';color:#fff;padding:10px 12px;' + (rad ? 'border-radius:' + rad + 'px ' + rad + 'px 0 0;' : '') + '}');
+    s.push(P + ' .at-band .at-co{color:#fff;} ' + P + ' .at-band .at-addr,' + P + ' .at-band .at-ct{color:#fff;opacity:.92;} ' + P + ' .at-bandl{flex:1;min-width:0;} ' + P + ' .at-bandr{flex:0 0 auto;}');
+    s.push(P + ' .at-band .at-title{color:#fff;margin:0;opacity:.95;}');
+    s.push(P + ' .at-chips{display:flex;flex-wrap:wrap;gap:0;border:1px solid ' + line + ';border-top:0;margin-bottom:6px;} ' + P + ' .at-chips .at-chip{flex:1 1 20%;flex-direction:column;padding:5px 10px;border-right:1px solid ' + line + ';} ' + P + ' .at-chips .at-k{font-size:' + (sz - 2) + 'px;opacity:.7;text-transform:uppercase;letter-spacing:.04em;}');
+    // receipt
+    s.push(P + ' .at-rc{text-align:center;border-bottom:1px dashed #000;padding-bottom:6px;margin-bottom:5px;} ' + P + ' .at-rc .at-co{font-size:' + (sz + 5) + 'px;}');
+    // party
+    s.push(P + ' .at-party{margin:6px 0;}');
+    s.push(P + ' .at-lines{border:1px solid ' + line + ';' + (T.tallyBox ? 'border-top:0;margin:0 0 6px;' : '') + '} ' + P + ' .at-pl{display:flex;gap:6px;padding:3px 8px;' + (L === 'all' ? 'border-bottom:1px solid ' + line + ';' : '') + '} ' + P + ' .at-pl:last-child{border-bottom:0;} ' + P + ' .at-pl .at-k{flex:0 0 112px;font-weight:700;' + (T.labelBg ? 'background:' + T.labelBg + ';margin:-3px 0 -3px -8px;padding:3px 8px;' : '') + '} ' + P + ' .at-pl .at-v{flex:1;font-weight:600;}');
+    s.push(P + ' .at-inline{display:flex;flex-wrap:wrap;gap:3px 18px;padding:5px 8px;border-top:1px solid ' + line + ';border-bottom:1px solid ' + line + ';}');
+    s.push(P + ' .at-grid2{display:flex;flex-wrap:wrap;gap:6px 0;} ' + P + ' .at-g{flex:1 1 33%;min-width:0;padding:2px 10px 2px 0;} ' + P + ' .at-g .at-k{display:block;font-size:' + (sz - 2) + 'px;opacity:.65;text-transform:uppercase;letter-spacing:.05em;} ' + P + ' .at-g .at-v{display:block;font-weight:700;}');
+    s.push(P + ' .at-cards{display:flex;flex-wrap:wrap;gap:6px;} ' + P + ' .at-card{flex:1 1 30%;min-width:0;padding:5px 9px;border:1px solid ' + line + ';background:' + (T.cardBg || '#fff') + ';' + (rad ? 'border-radius:' + rad + 'px;' : '') + '} ' + P + ' .at-card .at-k{display:block;font-size:' + (sz - 2) + 'px;opacity:.65;text-transform:uppercase;} ' + P + ' .at-card .at-v{display:block;font-weight:700;}');
+    // items
+    var bw = L === 'all' ? '1px solid ' + line : '0';
+    s.push(P + ' .at-items{margin:6px 0;' + (L === 'all' ? 'border:1px solid ' + line + ';' : '') + (rad && L !== 'all' ? 'border-radius:' + rad + 'px;overflow:hidden;border:1px solid ' + line + ';' : '') + '}');
+    s.push(P + ' .at-row{display:flex;align-items:stretch;width:100%;}');
+    s.push(P + ' .at-c{padding:3px 4px;min-width:0;word-break:break-word;overflow-wrap:anywhere;line-height:1.25;' + (L === 'all' ? 'border-right:1px solid ' + line + ';' : '') + '} ' + P + ' .at-c:last-child{border-right:0;}');
+    s.push(P + ' .at-l{text-align:left;} ' + P + ' .at-m{text-align:center;} ' + P + ' .at-n{text-align:right;} ' + P + ' .at-sub{display:block;font-size:' + (sz - 3) + 'px;opacity:.7;}');
+    s.push(P + ' .at-ih{background:' + T.headBg + ';color:' + T.headFg + ';font-weight:700;' + (T.headLine ? 'border-bottom:' + T.headLine + ';' : '') + (L === 'all' ? 'border-bottom:1px solid ' + line + ';' : '') + '} ' + P + ' .at-hc{text-align:center;font-size:' + (sz - 2) + 'px;padding:3px 1px;word-break:keep-all;overflow-wrap:normal;hyphens:none;}');
+    s.push(P + ' .at-ir{' + (L === 'h' ? 'border-bottom:1px solid ' + line + ';' : '') + (L === 'all' ? 'border-bottom:1px solid ' + line + ';' : '')+ '}');
+    if (T.zebra) s.push(P + ' .at-odd{background:' + T.zebra + ';}');
+    s.push(P + ' .at-if{font-weight:800;' + (L === 'all' ? 'border-top:1px solid ' + line + ';' : 'border-top:2px solid ' + line + ';') + '}');
+    // stacked (thermal) items
+    s.push(P + ' .at-si{padding:3px 0;border-bottom:1px dotted #000;} ' + P + ' .at-sn{font-weight:700;} ' + P + ' .at-sl2{display:flex;justify-content:space-between;}');
+    // bottom
+    s.push(P + ' .at-bottom{display:flex;gap:8px;align-items:stretch;margin:6px 0;} ' + P + ' .at-bank,' + P + ' .at-tax{flex:1 1 50%;min-width:0;border:1px solid ' + line + ';' + (rad ? 'border-radius:' + rad + 'px;overflow:hidden;' : '') + '}');
+    s.push(P + ' .at-bh{text-align:center;font-weight:800;text-transform:uppercase;padding:4px 6px;background:' + (T.labelBg || (T.zebra || '#f5f5f5')) + ';border-bottom:1px solid ' + line + ';}');
+    s.push(P + ' .at-brow,' + P + ' .at-trow{display:flex;justify-content:space-between;gap:8px;padding:3px 8px;' + (L !== 'dash' ? 'border-bottom:1px solid ' + line + ';' : '') + '} ' + P + ' .at-brow:last-child{border-bottom:0;} ' + P + ' .at-v{font-weight:600;} ' + P + ' .at-trow .at-v,' + P + ' .at-brow .at-v{text-align:right;}');
+    s.push(P + ' .at-grand{font-weight:800;font-size:' + (sz + 2) + 'px;background:' + (T.accent === '#000' || T.accent === '#111' ? '#e8e8e8' : T.accent) + ';color:' + (T.grandFg || (T.accent === '#000' || T.accent === '#111' ? '#000' : '#fff')) + ';border-bottom:0 !important;} ' + P + ' .at-grand .at-v{font-weight:800;}');
+    // footer
+    s.push(P + ' .at-foot{display:flex;gap:10px;align-items:stretch;margin-top:6px;border:1px solid ' + line + ';} ' + P + ' .at-words{flex:1 1 58%;padding:6px 8px;min-width:0;} ' + P + ' .at-sign{flex:0 0 40%;padding:4px 8px;display:flex;flex-direction:column;justify-content:flex-end;text-align:center;min-height:74px;border-left:1px solid ' + line + ';}');
+    s.push(P + ' .at-for{font-weight:700;color:' + (T.accent === '#000' ? '#000' : T.accent) + ';word-break:break-word;} ' + P + ' .at-line{margin:34px 12px 0;border-top:1px solid #000;padding-top:2px;font-weight:700;}');
+    s.push(P + ' .at-fstack{flex-direction:column;gap:0;} ' + P + ' .at-fstack .at-sign{flex:none;border-left:0;border-top:1px solid ' + line + ';align-items:flex-end;} ' + P + ' .at-fstack .at-line{min-width:180px;}');
+    s.push(P + ' .at-decl{margin-top:6px;font-size:' + (sz - 1.5) + 'px;opacity:.85;text-align:' + (t.id === 'thermal' ? 'center' : 'left') + ';} ' + P + ' .at-cj{text-align:center;margin-top:4px;font-style:italic;}');
+    if (t.id === 'thermal') {
+      s.push(P + ' .at-bank,' + P + ' .at-tax,' + P + ' .at-foot{border:0;border-top:1px dashed #000;border-radius:0;} ' + P + ' .at-bank{margin-top:6px;} ' + P + ' .at-sign{border:0;align-items:center;min-height:0;} ' + P + ' .at-line{margin-top:22px;}');
+      s.push(P + ' .at-lines{border:0;} ' + P + ' .at-pl .at-k{flex:0 0 auto;}');
+    }
+    return s.join('\n');
+  }
+  var BASE_CSS = '.alm-sheet{box-sizing:border-box;width:100%;background:#fff;line-height:1.35;text-align:left;text-indent:0;letter-spacing:normal;-webkit-print-color-adjust:exact;print-color-adjust:exact;}'
+    + '.alm-sheet *{box-sizing:border-box;margin:0;padding:0;}';
+  function buildCss() {
+    var out = [BASE_CSS, '#invoiceArea .alm-sheet{background:#fff;}'];
+    TPLS.forEach(function (t) {
+      if (t.passthrough) return;
+      var css = themeCss(t);
+      out.push(css.replace(/&/g, '.alm-t-' + t.id));
+      out.push(css.replace(/&/g, '#invoiceArea .alm-t-' + t.id));
+    });
+    out.push('#invoiceArea.alm-tpl-on > :not(#almTplOut){display:none !important;}');
+    out.push('#invoiceArea:not(.alm-tpl-on) > #almTplOut{display:none !important;}');
+    return out.join('\n');
+  }
+
+  /* ───────────────────────── 4. STATE (current template) ───────────────────────── */
+  var cur = DEFAULT_ID, LAST = null;
+  function getDefault() {
+    var v = '';
+    try { v = localStorage.getItem(KEY) || ''; } catch (e) {}
+    if (!v) { var m = document.cookie.match(new RegExp('(?:^|; )' + KEY + '=([^;]*)')); if (m) v = decodeURIComponent(m[1]); }
+    return valid(v) || DEFAULT_ID;
+  }
+  function saveDefault(id) {
+    try { localStorage.setItem(KEY, id); } catch (e) {}
+    try { document.cookie = KEY + '=' + encodeURIComponent(id) + ';max-age=31536000;path=/;SameSite=Lax'; } catch (e) {}
+  }
+  function label() { var b = $('almTplBtn'); if (b) b.innerHTML = '🎨 Template: <b>' + esc(BYID[cur].name.replace(/ \(.*\)$/, '')) + '</b>'; }
+  function setCur(id, silent) { cur = valid(id) || DEFAULT_ID; label(); if (!silent) saveDefault(cur); }
+
+  /* ───────────────────────── 5. RENDER into #invoiceArea ───────────────────────── */
+  function render() {
+    var area = $('invoiceArea'); if (!area) return;
+    var T = BYID[cur];
+    var out = $('almTplOut');
+    if (T.passthrough) { area.classList.remove('alm-tpl-on'); if (out) out.innerHTML = ''; return; }
+    LAST = read();
+    if (!out) { out = document.createElement('div'); out.id = 'almTplOut'; area.appendChild(out); }
+    out.innerHTML = build(LAST, T);
+    area.classList.add('alm-tpl-on');
+  }
+  function renderAny() { var T = BYID[cur]; if (T.passthrough) LAST = read(); render(); }
+  function viewerOpen() { var v = $('invoiceViewer'); return !!v && !v.hidden; }
+
+  /* ───────────────────────── 6. PICKER (modal with live previews) ───────────────────────── */
+  function toast(m) {
+    var t = document.createElement('div'); t.textContent = m;
+    t.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#0b2545;color:#fff;padding:10px 16px;border-radius:8px;font-size:13px;font-weight:600;z-index:99999;box-shadow:0 6px 20px rgba(0,0,0,.3)';
+    document.body.appendChild(t); setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, 2800);
+  }
+  function previewHtml(T, d) {
+    if (T.passthrough) {   // classic preview drawn with the default look (same data, same order)
+      var rows = d.items.rows.map(function (r) { return '<tr>' + d.items.keys.map(function (k) { return '<td style="border:1px solid #000;padding:2px 3px;font-size:9px;text-align:' + (k === 'name' ? 'left' : (NUMERIC[k] ? 'right' : 'center')) + '">' + esc(r[k] || '') + '</td>'; }).join('') + '</tr>'; }).join('');
+      var head = d.items.keys.map(function (k) { return '<th style="border:1px solid #000;padding:2px 3px;font-size:9px;background:#f2f2f2">' + esc(d.items.heads[k] || k) + '</th>'; }).join('');
+      return '<div style="font:11px Segoe UI,Tahoma,sans-serif;color:#000;padding:8px;background:#fff;width:100%">'
+        + '<div style="text-align:center;font-weight:700;font-size:15px;letter-spacing:.04em">TAX INVOICE</div>'
+        + '<div style="border:1px solid #000;display:flex;margin-top:4px"><div style="flex:1;padding:6px;text-align:center"><div style="color:#c0392b;font-weight:800;font-size:19px">' + esc(d.vendor.name) + '</div><div style="color:#c0392b;font-size:10.5px;font-weight:700">' + esc(d.vendor.address) + '</div><div style="color:#1f4e8c;font-size:11px;font-weight:700">GSTIN :- ' + esc(d.vendor.gstin) + '  Mob :- ' + esc(d.vendor.mobile) + '</div></div>'
+        + '<div style="flex:0 0 42%;border-left:1px solid #000;padding:4px 8px;font-size:11px">' + d.meta.map(function (m) { return '<div>' + esc(m[0]) + ' :- ' + esc(m[1]) + '</div>'; }).join('') + '</div></div>'
+        + '<div style="border:1px solid #000;border-top:0;padding:4px 8px;font-size:11px">' + d.party.filter(function (p) { return p[1]; }).map(function (p) { return esc(p[0]) + ' :- ' + esc(p[1]); }).join(' &nbsp; | &nbsp; ') + '</div>'
+        + '<table style="width:100%;border-collapse:collapse;margin-top:-1px"><thead><tr>' + head + '</tr></thead><tbody>' + rows + '</tbody></table>'
+        + '<div style="display:flex;border:1px solid #000;border-top:0;margin-top:-1px"><div style="flex:1;padding:6px;font-size:10.5px">' + d.bank.rows.map(function (r) { return '<div>' + esc(r[0]) + ' :- ' + esc(r[1]) + '</div>'; }).join('') + '</div><div style="flex:1;padding:6px;border-left:1px solid #000;font-size:10.5px">' + d.tax.map(function (r) { return '<div style="display:flex;justify-content:space-between"><span>' + esc(r[0]) + ' :-</span><span>' + esc(r[1]) + '</span></div>'; }).join('') + '<b style="display:flex;justify-content:space-between"><span>INVOICE TOTAL</span><span>' + esc(d.grand) + '</span></b></div></div>'
+        + '<div style="display:flex;border:1px solid #000;border-top:0"><div style="flex:1;padding:6px;font-size:10.5px"><b>Amount in Word :-</b> ' + esc(d.words) + '</div><div style="flex:0 0 42%;border-left:1px solid #000;padding:6px;text-align:center;font-size:10.5px;min-height:70px"><div style="color:#1f4e8c;font-weight:700">For ' + esc(d.signFor) + '</div><div style="margin-top:30px;border-top:1px solid #000;font-weight:700">Authorized Signature</div></div></div></div>';
+    }
+    return build(d, T);
+  }
+  function openPicker() {
+    closePicker();
+    var real = viewerOpen() && (BYID[cur].passthrough ? true : !!LAST);
+    var d; try { d = real ? read() : sample(); } catch (e) { d = sample(); real = false; }
+    var ov = document.createElement('div'); ov.id = 'almTplPicker';
+    var cards = TPLS.map(function (T, i) {
+      return '<div class="atp-card' + (T.id === cur ? ' on' : '') + '" data-id="' + T.id + '" tabindex="0" role="button" aria-label="Choose ' + esc(T.name) + '">'
+        + '<div class="atp-th"><div class="atp-in">' + previewHtml(T, d) + '</div></div>'
+        + '<div class="atp-nm"><span>' + (i + 1) + '. ' + esc(T.name) + '</span>' + (T.id === cur ? '<em>✔ Selected</em>' : '') + '</div><div class="atp-ds">' + esc(T.desc) + '</div></div>';
+    }).join('');
+    ov.innerHTML = '<style>'
+      + '#almTplPicker{position:fixed;inset:0;z-index:9600;background:rgba(15,23,42,.78);display:flex;align-items:center;justify-content:center;padding:10px;font-family:Segoe UI,Tahoma,sans-serif}'
+      + '#almTplPicker .atp-box{background:#fff;border-radius:10px;width:min(1080px,100%);max-height:94vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.45)}'
+      + '#almTplPicker .atp-hd{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid #e5e7eb}'
+      + '#almTplPicker .atp-hd h3{flex:1;font-size:16px;font-weight:800;color:#0b2545;margin:0}#almTplPicker .atp-hd small{display:block;font-weight:500;font-size:11.5px;color:#6b7280}'
+      + '#almTplPicker .atp-x{border:1px solid #9ca3af;background:#fff;border-radius:6px;padding:6px 12px;font-weight:700;cursor:pointer}'
+      + '#almTplPicker .atp-grid{padding:14px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}'
+      + '#almTplPicker .atp-card{border:2px solid #e5e7eb;border-radius:8px;padding:8px;cursor:pointer;background:#fff;transition:border-color .12s,box-shadow .12s}'
+      + '#almTplPicker .atp-card:hover,#almTplPicker .atp-card:focus{border-color:#2563eb;box-shadow:0 4px 14px rgba(37,99,235,.18);outline:0}'
+      + '#almTplPicker .atp-card.on{border-color:#059669;background:#f0fdf6}'
+      + '#almTplPicker .atp-th{height:232px;overflow:hidden;position:relative;background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px}'
+      + '#almTplPicker .atp-in{position:absolute;left:0;top:0;width:700px;transform-origin:top left;pointer-events:none}'
+      + '#almTplPicker .atp-nm{display:flex;justify-content:space-between;gap:6px;margin-top:7px;font-size:12.5px;font-weight:800;color:#0b2545}#almTplPicker .atp-nm em{font-style:normal;color:#059669;font-size:11px;white-space:nowrap}'
+      + '#almTplPicker .atp-ds{font-size:11px;color:#6b7280;margin-top:2px}'
+      + '</style><div class="atp-box"><div class="atp-hd"><h3>🎨 Choose Invoice Template<small>' + (real ? 'Preview uses this invoice\u2019s real data.' : 'Preview uses sample data.') + ' Your choice applies to Generate, Print and PDF, and is saved with the bill.</small></h3><button type="button" class="atp-x" id="atpClose">✕ Close</button></div><div class="atp-grid">' + cards + '</div></div>';
+    document.body.appendChild(ov);
+    // scale every preview sheet to the thumbnail width
+    Array.prototype.forEach.call(ov.querySelectorAll('.atp-th'), function (th) {
+      var inner = th.firstChild, k = th.clientWidth / 700; inner.style.transform = 'scale(' + k + ')';
+    });
+    function pick(card) {
+      var id = card.getAttribute('data-id'); setCur(id);
+      if (viewerOpen()) renderAny();
+      closePicker(); toast('Template: ' + BYID[id].name);
+    }
+    ov.addEventListener('click', function (e) {
+      if (e.target === ov || e.target.id === 'atpClose') return closePicker();
+      var c = e.target.closest ? e.target.closest('.atp-card') : null; if (c) pick(c);
+    });
+    ov.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') closePicker();
+      if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('atp-card')) { e.preventDefault(); pick(e.target); }
+    });
+    var on = ov.querySelector('.atp-card.on'); if (on) on.focus();
+  }
+  function closePicker() { var o = $('almTplPicker'); if (o && o.parentNode) o.parentNode.removeChild(o); }
+
+  /* ───────────────────────── 7. EDIT behaviour (popup → edit form) ───────────────────────── */
+  function closeViewerNow() {
+    try { if (viewerOpen() && typeof window.closeInvoiceViewer === 'function') window.closeInvoiceViewer(); } catch (e) {}
+  }
+  function closeSidebarIfOpen() {
+    try {
+      var sb = $('savedSidebar');
+      if (sb && !sb.classList.contains('translate-x-full') && typeof window.toggleSidebar === 'function') window.toggleSidebar();
+    } catch (e) {}
+  }
+  function edit() {
+    closeViewerNow(); closeSidebarIfOpen();
+    try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {}
+    toast('✏️ Edit mode — change the bill and press Save / Update.');
+  }
+
+  /* ───────────────────────── 8. HOOKS into the existing code (wrap only; originals still run first) ───────────────────────── */
+  function wrap(name, fn) {
+    var o = window[name]; if (typeof o !== 'function' || o.__almWrapped) return false;
+    var w = fn(o); w.__almWrapped = true; window[name] = w; return true;
+  }
+  function installHooks() {
+    if (SESS === 'A') {
+      wrap('_fillInvoiceFromForm', function (o) { return function () { var r = o.apply(this, arguments); try { render(); } catch (e) { console.error('[ALMTPL]', e); } return r; }; });
+      wrap('collectFormData', function (o) { return function () { var d = o.apply(this, arguments); if (d && typeof d === 'object') d.invoiceTemplate = cur; return d; }; });
+      /* the template is NOT part of "was the bill edited?" — choosing a template must never look like a data change / cost a fee */
+      if (typeof window._billSig === 'function' && !window._billSig.__almWrapped) {
+        var bs = function () { var d = window.collectFormData(); delete d.savedAt; delete d.invoiceTemplate; return JSON.stringify(d); };
+        bs.__almWrapped = true; window._billSig = bs;
+      }
+      wrap('loadBill', function (o) { return function (idx) {
+        if (!window.__almPrintFlow) closeViewerNow();               // Edit clicked → the Save-Bill popup goes away at once
+        var r = o.apply(this, arguments);
+        try { var b = (typeof cloudBillsCache !== 'undefined') ? cloudBillsCache[idx] : null; setCur((b && valid(b.invoiceTemplate)) || DEFAULT_ID, true); } catch (e) {}
+        return r;
+      }; });
+      ['printSavedBill', 'savePdfSavedBill'].forEach(function (n) {   // Print / PDF keep the popup exactly as before
+        wrap(n, function (o) { return function () { window.__almPrintFlow = true; try { return o.apply(this, arguments); } finally { window.__almPrintFlow = false; } }; });
+      });
+      wrap('_doResetForm', function (o) { return function () { var r = o.apply(this, arguments); try { setCur(getDefault(), true); } catch (e) {} return r; }; });
+    } else {
+      wrap('showInvoice', function (o) { return function (inv) {
+        if (inv) setCur(valid(inv.invoiceTemplate) || DEFAULT_ID, true);
+        var r = o.apply(this, arguments);
+        try { render(); } catch (e) { console.error('[ALMTPL]', e); }
+        return r;
+      }; });
+      wrap('payload', function (o) { return function () { var p = o.apply(this, arguments); if (p && typeof p === 'object') p.invoiceTemplate = cur; return p; }; });
+      wrap('openBill', function (o) { return function (id, print) {
+        if (!print) {
+          closeViewerNow();                                          // Edit clicked → the Save-Bill popup goes away at once
+          try { var l = (typeof LOADED !== 'undefined') ? LOADED[id] : null; setCur((l && valid(l.invoiceTemplate)) || DEFAULT_ID, true); } catch (e) {}
+        }
+        return o.apply(this, arguments);
+      }; });
+      wrap('newBill', function (o) { return function () { var r = o.apply(this, arguments); try { setCur(getDefault(), true); } catch (e) {} return r; }; });
+    }
+  }
+
+  /* ───────────────────────── 9. boot ───────────────────────── */
+  function boot() {
+    if (!$('alm-tpl-css')) { var st = document.createElement('style'); st.id = 'alm-tpl-css'; st.textContent = buildCss(); document.head.appendChild(st); }
+    setCur(getDefault(), true);
+    installHooks();
+    label();
+  }
+  window.ALMTPL = { openPicker: openPicker, closePicker: closePicker, edit: edit, current: function () { return cur; }, set: function (id) { setCur(id); if (viewerOpen()) renderAny(); }, list: function () { return TPLS.map(function (t) { return { id: t.id, name: t.name }; }); }, _render: render };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+})();
+
+</script>
 </body>
 </html>

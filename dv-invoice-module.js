@@ -344,7 +344,9 @@ function parseInvoiceBody(b, settings) {
     const pm = String(b.paymentMode == null ? '' : b.paymentMode).trim().toLowerCase();
     const paymentMode = (pm === 'online' || pm === 'phonepe' || pm === 'upi') ? 'online' : 'cash';
     // Company / bank / tax-rate fields ALWAYS come from the Super-Admin "Session B Presets". Anything a client sends in b.company is ignored.
-    const company = settings;
+    // Invoice template id chosen by the user (render-only; never affects amounts). Kept inside the company snapshot, so no schema change is needed.
+    const tplRaw = String(b.invoiceTemplate == null ? '' : b.invoiceTemplate).trim().toLowerCase();
+    const company = /^[a-z0-9_]{2,24}$/.test(tplRaw) ? Object.assign({}, settings, { invoiceTemplate: tplRaw }) : settings;
     const c = calc(items, company.cgstPct, company.sgstPct, company.roundOff);
     if (c.grandTotal > 99999999999) return { error: 'Invoice total is too large.' };
     return {
@@ -369,7 +371,8 @@ function rowOut(r, full) {
         Object.assign(o, {
             block: r.block_name || '', district: r.district_name || '', transport: r.transport_mode || '', vehicle: r.vehicle_no || '',
             items: items, taxableTotal: Number(r.taxable_total), cgstTotal: Number(r.cgst_total), sgstTotal: Number(r.sgst_total),
-            roundOff: Number(r.round_off), words: r.amount_words || '', company: company
+            roundOff: Number(r.round_off), words: r.amount_words || '', company: company,
+            invoiceTemplate: (company && /^[a-z0-9_]{2,24}$/.test(String(company.invoiceTemplate || ''))) ? String(company.invoiceTemplate) : ''
         });
     }
     return o;
@@ -660,12 +663,14 @@ function install(app, ctx) {
     //    • DIFFERENT Bill No. → a NEW record is inserted; the original (e.g. 500) is left exactly as it was
     app.put('/api/dv/invoices/:id', dvUser, dvActive, asyncRoute(async (req, res) => {
         const id = parseInt(req.params.id, 10) || 0;
-        const cur = await dbq('SELECT id, bill_no FROM dv_invoices WHERE id = ? AND owner_user_id = ?', [id, req.dvUser.userId]);
+        const cur = await dbq('SELECT id, bill_no, company_snapshot FROM dv_invoices WHERE id = ? AND owner_user_id = ?', [id, req.dvUser.userId]);
         if (!cur.length) return res.status(404).json({ error: 'The invoice you are editing no longer exists. Save it as a new bill instead.', code: 'GONE' });
         const settings = await loadSettings(req.dvUser.userId);
         const p = parseInvoiceBody(req.body, settings);
         if (p.error) return res.status(400).json({ error: p.error });
         await applyMasterHsn(p.value.calc.rows);
+        // an older client that does not send the template must not wipe the bill's saved template
+        if (!p.value.company.invoiceTemplate) { try { const old = JSON.parse(cur[0].company_snapshot || 'null'); if (old && old.invoiceTemplate) p.value.company = Object.assign({}, p.value.company, { invoiceTemplate: old.invoiceTemplate }); } catch (e) { /* keep as is */ } }
         const sameNo = String(cur[0].bill_no).toLowerCase() === p.value.billNo.toLowerCase();
         try {
             if (!sameNo) {
