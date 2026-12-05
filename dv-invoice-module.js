@@ -779,6 +779,65 @@ function install(app, ctx) {
         res.json(s.value);
     }));
 
+    // ── Stylish Invoice templates (Session A + Session B share one list, managed by the Super Admin).
+    // A template is DATA ONLY (layout switches + colours/fonts). It can never change which invoice fields are shown.
+    const TPL_BUILTIN_IDS = ['classic','full_sign','compact_gst','detailed_tax','modern_blue','modern_green','minimal','classic_serif','bold_dark','tally','thermal','corporate_navy','royal_maroon','split_color','ledger_grid','bill_orange'];
+    const TPL_ENUM = { hdr:['center','split','band','left','tally','receipt'], party:['lines','inline','grid2','cards'], bottom:['side','stack'], foot:['split','stack'], grid:['h','all','dash'], title:['plain','center-plain','light','underline','band','pill','gold','ribbon'], font:['seg','serif','mono','arial'] };
+    const tEnum = (v, list, d) => (list.indexOf(String(v)) >= 0 ? String(v) : d);
+    const tColor = (v, d) => { v = String(v == null ? '' : v).trim(); return (/^#[0-9a-fA-F]{3}$|^#[0-9a-fA-F]{6}$/.test(v) || v === 'transparent') ? v : d; };
+    const tNum = (v, lo, hi, d) => { v = parseFloat(v); return isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
+    const tBox = (v, d) => { v = String(v == null ? '' : v).trim(); return (v === 'none' || /^[1-4]px (solid|double|dashed) #(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(v)) ? v : d; };
+    function cleanTplSpec(sp) {
+        sp = sp && typeof sp === 'object' ? sp : {}; const th = sp.th && typeof sp.th === 'object' ? sp.th : {}, tb = sp.tbl && typeof sp.tbl === 'object' ? sp.tbl : {};
+        const accent = tColor(th.accent, '#2563eb');
+        const o = { hdr: tEnum(sp.hdr, TPL_ENUM.hdr, 'center'), party: tEnum(sp.party, TPL_ENUM.party, 'lines'), tbl: { merge: !!tb.merge, stack: !!tb.stack }, bottom: tEnum(sp.bottom, TPL_ENUM.bottom, 'side'), foot: tEnum(sp.foot, TPL_ENUM.foot, 'split'),
+            decl: String(sp.decl == null ? '' : sp.decl).replace(/[\u0000-\u001f]/g, ' ').slice(0, 240).trim(),
+            th: { font: tEnum(th.font, TPL_ENUM.font, 'seg'), ink: tColor(th.ink, '#111111'), accent: accent, co: tColor(th.co, accent), headBg: tColor(th.headBg, '#eef2f7'), headFg: tColor(th.headFg, '#111111'), line: tColor(th.line, '#9aa5b1'),
+                zebra: th.zebra ? tColor(th.zebra, '') : '', grid: tEnum(th.grid, TPL_ENUM.grid, 'h'), title: tEnum(th.title, TPL_ENUM.title, 'plain'), box: tBox(th.box, 'none'),
+                size: tNum(th.size, 9, 14, 11), pad: tNum(th.pad, 0, 16, 8), radius: tNum(th.radius, 0, 16, 0), tallyBox: th.tallyBox ? 1 : 0 } };
+        if (th.band) o.th.band = tColor(th.band, accent);
+        if (th.cardBg) o.th.cardBg = tColor(th.cardBg, '#ffffff');
+        if (th.labelBg) o.th.labelBg = tColor(th.labelBg, '#efefef');
+        if (th.grandFg) o.th.grandFg = tColor(th.grandFg, '#ffffff');
+        if (th.headLine) { const hl = tBox(th.headLine, ''); if (hl && hl !== 'none') o.th.headLine = hl; }
+        if (+th.narrow) o.th.narrow = tNum(th.narrow, 200, 420, 300);
+        return o;
+    }
+    function cleanTplState(b, prevCustom) {
+        b = b && typeof b === 'object' ? b : {};
+        const builtins = {};
+        TPL_BUILTIN_IDS.forEach(id => { if (id !== 'classic' && b.builtins && b.builtins[id] && b.builtins[id].active === false) builtins[id] = { active: false }; });
+        const custom = [], seen = {};
+        (Array.isArray(b.custom) ? b.custom : []).slice(0, 40).forEach(r => {
+            if (!r || typeof r !== 'object') return;
+            const id = String(r.id || ''); if (!/^c_[a-z0-9_]{1,38}$/.test(id) || seen[id]) return; seen[id] = 1;
+            let ref = typeof r.ref === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(r.ref) && r.ref.length <= 450000 ? r.ref : '';
+            custom.push({ id: id, name: cleanText(r.name, 60) || 'Invoice Template', desc: cleanText(r.desc, 120), active: r.active !== false, spec: cleanTplSpec(r.spec), ref: ref });
+        });
+        let def = String(b.defaultId || 'classic');
+        const okDef = TPL_BUILTIN_IDS.indexOf(def) >= 0 ? !(builtins[def]) : custom.some(c => c.id === def && c.active);
+        if (!okDef) def = 'classic';
+        return { version: 1, defaultId: def, builtins: builtins, custom: custom };
+    }
+    async function loadTplState() {
+        const r = await dbq("SELECT data, to_char(updated_at,'YYYY-MM-DD\"T\"HH24:MI:SS') AS u FROM dv_settings WHERE skey = 'invoice_templates'");
+        let d = {}; try { d = r[0] ? JSON.parse(r[0].data) : {}; } catch (e) { d = {}; }
+        const st = cleanTplState(d); st.updatedAt = r[0] ? r[0].u : null; return st;
+    }
+    // Public (no login): the list every invoice session needs to draw the "Stylish Invoice" picker. No reference images, no secrets.
+    app.get('/api/invoice-templates', noStore, asyncRoute(async (req, res) => {
+        const st = await loadTplState();
+        res.json({ version: 1, defaultId: st.defaultId, builtins: st.builtins, custom: st.custom.map(c => ({ id: c.id, name: c.name, desc: c.desc, active: c.active, spec: c.spec })) });
+    }));
+    app.get('/api/admin/invoice-templates', noStore, requireRole('admin'), asyncRoute(async (req, res) => { res.json(await loadTplState()); }));
+    app.put('/api/admin/invoice-templates', requireRole('admin'), asyncRoute(async (req, res) => {
+        const st = cleanTplState(req.body);
+        await dbq(`INSERT INTO dv_settings (skey, data, updated_at) VALUES ('invoice_templates', ?, CURRENT_TIMESTAMP)
+                   ON CONFLICT (skey) DO UPDATE SET data = EXCLUDED.data, updated_at = CURRENT_TIMESTAMP`, [JSON.stringify(st)]);
+        audit(req, 'invoice_templates_set', 'dv_settings', 'custom=' + st.custom.length + ' default=' + st.defaultId);
+        res.json(await loadTplState());
+    }));
+
     // ── Super Admin: the company profile of ONE user (GET to load, PUT to save, DELETE to fall back to the default template)
     async function userExists(id) {
         const r = await dbq('SELECT userid FROM material_users WHERE LOWER(userid) = LOWER(?)', [id]);

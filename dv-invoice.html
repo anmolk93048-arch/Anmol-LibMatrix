@@ -398,7 +398,7 @@
 </style>
 <style id="anmol-uniform-actions">
   /* Uniform action buttons — identical height, padding, font, radius, centred content; responsive grid */
-  .act-bar{display:grid !important;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;align-items:stretch;justify-content:stretch;width:100%;}
+  .act-bar{display:grid !important;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:stretch;justify-content:stretch;width:100%;}
   @media (max-width:1099px){ .act-bar{grid-template-columns:repeat(2,minmax(0,1fr));} .act-bar > :last-child:nth-child(odd){grid-column:1 / -1;} }
   @media (max-width:520px){ .act-bar{grid-template-columns:minmax(0,1fr);} }
   .act-btn, #invoiceViewerBar .ivb, #cloudResetBtn{
@@ -457,6 +457,8 @@
 .sess-pill{display:inline-block;margin-left:6px;font-size:10px;font-weight:800;letter-spacing:.06em;color:#fff;background:var(--gov-blue);border-radius:9999px;padding:2px 8px}
 .bar-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;line-height:1;border:1px solid #cbd3de;background:#fff;color:var(--gov-navy);font-size:12px;font-weight:700;border-radius:8px;padding:6px 12px;cursor:pointer}
 .bar-btn.danger{color:#b91c1c;border-color:#f3b4b4}
+.bar-btn.alm-style-btn{color:#6d28d9;border-color:#c4b0f0}
+.bar-btn.alm-style-btn:hover{background:#f5efff}
 .sb-btn{border:1px solid #cbd3de;background:#fff;border-radius:6px;padding:4px 10px;font-size:12px;font-weight:700;color:var(--gov-navy);cursor:pointer}
 .sb-btn.del{color:#b91c1c;margin-left:auto}
 #pageError{margin-bottom:0}
@@ -493,7 +495,8 @@
 
 <div id="loggedInUserBar" class="no-print" style="display:flex;align-items:center;justify-content:space-between;gap:10px;background:#eef3fb;border-bottom:1px solid #d8e0ee;padding:7px 16px;flex-wrap:wrap">
   <span style="font-size:12px;font-weight:700;color:var(--gov-navy)">👤 Logged in <span class="sess-pill">SESSION B</span></span>
-  <span style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap"><button type="button" class="bar-btn" onclick="openPlans()" style="color:#047857;border-color:#059669"><span style="display:inline-flex;align-items:center;font-size:14px;line-height:1">💳</span><span>My Plan</span></button>
+  <span style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap"><button type="button" id="almTplBtn" onclick="ALMTPL.openPicker()" title="Invoice Template — choose how your invoice looks for Generate, Print and PDF" class="bar-btn alm-style-btn">🎨 <span>Invoice Template</span></button>
+  <button type="button" class="bar-btn" onclick="openPlans()" style="color:#047857;border-color:#059669"><span style="display:inline-flex;align-items:center;font-size:14px;line-height:1">💳</span><span>My Plan</span></button>
   <button type="button" class="bar-btn danger" onclick="logoutPortal()"><span style="display:inline-flex;align-items:center;font-size:14px;line-height:1">🚪</span><span>Logout</span></button></span>
 </div>
 <div id="liuPhotoRow" class="no-print" style="display:flex;align-items:center;gap:10px;background:#f7faff;border-bottom:1px solid #d8e0ee;padding:8px 16px;">
@@ -715,8 +718,6 @@
     <button type="button" onclick="backBtn()" class="act-btn border border-gray-400 text-gray-700 hover:bg-gray-100">← Back</button>
     <button type="button" onclick="toggleSidebar()" class="act-btn border border-gray-400 text-gray-700 hover:bg-gray-100">📂 Saved Bills (<span id="savedCount">0</span>)</button>
     <button type="button" onclick="resetForm()" class="act-btn border border-gray-400 text-gray-700 hover:bg-gray-100">Reset Factory All</button>
-    <button type="button" id="almTplBtn" onclick="ALMTPL.openPicker()" title="Choose the invoice template used for Generate, Print and PDF" class="act-btn border border-purple-600 text-purple-700 hover:bg-purple-50">🎨 Template</button>
-    <button type="button" id="saveBtn" onclick="submitBill('save')" class="act-btn border border-[var(--gov-blue)] text-[var(--gov-blue)] hover:bg-blue-50">☁️ Save / Update Invoice</button>
     <button type="button" id="genBtn" onclick="submitBill('generate')" class="act-btn border border-[var(--gov-green)] bg-[var(--gov-green)] text-white hover:bg-green-700">🖨️ Generate Invoice &amp; Print</button>
   </section>
 </div><!-- /tab-invoice -->
@@ -811,7 +812,7 @@
     <strong id="invoiceViewerTitle" style="flex:1;min-width:200px;font-size:14px;color:#065f46"></strong>
     <button type="button" class="ivb" onclick="printInvoiceNow()">🖨️ Print Invoice</button>
     <button type="button" class="ivb" style="background:#0369a1;border-color:#0369a1" onclick="ALMTPL.edit()" title="Close this popup and edit the bill">✏️ Edit</button>
-    <button type="button" class="ivb" style="background:#6d28d9;border-color:#6d28d9" onclick="ALMTPL.openPicker()" title="Change the invoice template">🎨 Template</button>
+    <button type="button" class="ivb" style="background:#6d28d9;border-color:#6d28d9" onclick="ALMTPL.openPicker()" title="Change the invoice template">🎨 Invoice Template</button>
     <button type="button" class="ivb" style="background:#0f6e56;border-color:#0f6e56" onclick="savePdfInvoiceNow(this)">⬇️ Save PDF</button>
     <button type="button" class="ivb back" onclick="backBtn()">← Back</button>
     <button type="button" class="ivb close" onclick="closeInvoiceViewer()">✕ Close</button>
@@ -1121,8 +1122,8 @@ function validate(){
 function submitBill(mode){
   showErr(''); if (SUB && SUB.locked) { renderPlan(); return; }
   var bad = validate(); if (bad) return showErr(bad);
-  var btns = [$('saveBtn'), $('genBtn')], txt = btns.map(function(b){ return b.innerHTML; }); btns.forEach(function(b){ b.disabled = true; });
-  $(mode === 'save' ? 'saveBtn' : 'genBtn').textContent = 'Saving…';
+  var btns = [$('saveBtn'), $('genBtn')].filter(Boolean), txt = btns.map(function(b){ return b.innerHTML; }); btns.forEach(function(b){ b.disabled = true; });
+  var _sb = $(mode === 'save' ? 'saveBtn' : 'genBtn'); if (_sb) _sb.textContent = 'Saving…';
   // editing a saved bill → PUT (the server updates in place for the same Bill No., or creates a NEW bill for a different one)
   var req = editingId ? api('/dv/invoices/' + editingId, { method: 'PUT', body: JSON.stringify(payload()) })
                       : api('/dv/invoices', { method: 'POST', body: JSON.stringify(payload()) });
@@ -1195,7 +1196,7 @@ function openBill(id, print){
     if (SETTINGS) fillCompany(SETTINGS);   // company / bank / tax are always the locked presets
     $('rows').innerHTML = ''; (inv.items || []).forEach(function(it){ addRow({ name: it.name, unit: it.unit, qty: it.qty, rate: it.rate, gst: (it.cgstPct != null ? Number(it.cgstPct) + Number(it.sgstPct) : null) }); });
     if (!$('rows').children.length) addRow();
-    applyLock(); if (window.innerWidth < 640) toggleSidebar(); window.scrollTo({ top: 0, behavior: 'smooth' });
+    applyLock(); if (!$('savedSidebar').classList.contains('translate-x-full')) toggleSidebar(); window.scrollTo({ top: 0, behavior: 'smooth' });
     toast('Editing bill ' + inv.billNo + ' — change the Bill No. to save it as a new bill.');
   }).catch(function(e){ showErr(e.message); });
 }
@@ -1793,7 +1794,9 @@ function hisabPdf(w){
    • RENDER-ONLY.  The existing code keeps filling / calculating the invoice exactly as before.
      This script only READS the finished invoice (text already on screen) and re-draws it in the
      template the user picked.  No amount, tax, round-off, field or setting is touched.
-   • 16 templates.  "classic" = the original layout, left completely untouched.
+   • 16 built-in templates + any number of templates added by the Super Admin ("Invoice Templates" page).
+     Super-Admin templates are DATA-ONLY (layout + colours); every value is sanitised here before it is used.
+     "classic" = the original layout, left completely untouched.
    • The chosen template is used by the viewer, Print and Save-PDF (all of them print #invoiceArea).
    • The chosen template id is stored together with the bill (Session A: bill JSON key
      "invoiceTemplate"; Session B: inside the bill's company snapshot) and is applied again when
@@ -2217,20 +2220,95 @@ function hisabPdf(w){
     return out.join('\n');
   }
 
+  /* ───────────────────────── 3b. TEMPLATES MANAGED BY THE SUPER ADMIN ─────────────────────────
+     A remote template is only a "look": layout switches + colours/fonts.  It can never change which data is shown —
+     the fields always come from the invoice itself.  Every value is validated against a whitelist before use. */
+  var FONT_KEYS = { seg: SEG, serif: SERIF, mono: MONO, arial: ARIAL };
+  var ENUMS = {
+    hdr: ['center', 'split', 'band', 'left', 'tally', 'receipt'],
+    party: ['lines', 'inline', 'grid2', 'cards'],
+    bottom: ['side', 'stack'], foot: ['split', 'stack'],
+    grid: ['h', 'all', 'dash'],
+    title: ['plain', 'center-plain', 'light', 'underline', 'band', 'pill', 'gold', 'ribbon']
+  };
+  function pickEnum(v, list, d) { v = String(v == null ? '' : v); return list.indexOf(v) >= 0 ? v : d; }
+  function okColor(v, d) { v = String(v == null ? '' : v).trim(); return (/^#[0-9a-fA-F]{3}$|^#[0-9a-fA-F]{6}$/.test(v) || v === 'transparent') ? v : d; }
+  function okNum(v, lo, hi, d) { v = parseFloat(v); return isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; }
+  function okBox(v, d) { v = String(v == null ? '' : v).trim(); return (v === 'none' || /^[1-4]px (solid|double|dashed) #(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(v)) ? v : d; }
+  /* raw spec (what the Super Admin edits / what the server stores)  →  engine-ready template fields */
+  function cleanSpec(s) {
+    s = (s && typeof s === 'object') ? s : {}; var th = (s.th && typeof s.th === 'object') ? s.th : {}, tb = (s.tbl && typeof s.tbl === 'object') ? s.tbl : {};
+    var o = {
+      hdr: pickEnum(s.hdr, ENUMS.hdr, 'center'), party: pickEnum(s.party, ENUMS.party, 'lines'),
+      tbl: { merge: !!tb.merge, stack: !!tb.stack }, bottom: pickEnum(s.bottom, ENUMS.bottom, 'side'), foot: pickEnum(s.foot, ENUMS.foot, 'split'),
+      decl: String(s.decl == null ? '' : s.decl).replace(/[\u0000-\u001f]/g, ' ').slice(0, 240).trim()
+    };
+    var ink = okColor(th.ink, '#111111'), accent = okColor(th.accent, '#2563eb'), hb = okColor(th.headBg, '#eef2f7');
+    o.th = {
+      font: FONT_KEYS[th.font] || SEG, ink: ink, accent: accent, co: okColor(th.co, accent), headBg: hb, headFg: okColor(th.headFg, '#111111'),
+      line: okColor(th.line, '#9aa5b1'), zebra: th.zebra ? okColor(th.zebra, 0) : 0, grid: pickEnum(th.grid, ENUMS.grid, 'h'), title: pickEnum(th.title, ENUMS.title, 'plain'),
+      box: okBox(th.box, 'none'), size: okNum(th.size, 9, 14, 11), pad: okNum(th.pad, 0, 16, 8), radius: okNum(th.radius, 0, 16, 0), tallyBox: th.tallyBox ? 1 : 0
+    };
+    if (th.band) o.th.band = okColor(th.band, accent);
+    if (th.cardBg) o.th.cardBg = okColor(th.cardBg, '#ffffff');
+    if (th.labelBg) o.th.labelBg = okColor(th.labelBg, '#efefef');
+    if (th.grandFg) o.th.grandFg = okColor(th.grandFg, '#ffffff');
+    if (th.headLine) o.th.headLine = okBox(th.headLine, '').replace(/^none$/, '') || undefined;
+    if (+th.narrow) o.th.narrow = okNum(th.narrow, 200, 420, 300);
+    return o;
+  }
+  var CFG_KEY = 'alm_tpl_cfg_v1';
+  var CFG = { defaultId: 'classic', builtins: {}, custom: [] };
+  function reindex() { BYID = {}; TPLS.forEach(function (t) { BYID[t.id] = t; }); }
+  function applyCfg(c) {
+    c = (c && typeof c === 'object') ? c : {};
+    TPLS = TPLS.filter(function (t) { return !t.remote; });
+    var seen = {}; TPLS.forEach(function (t) { seen[t.id] = 1; });
+    (Array.isArray(c.custom) ? c.custom : []).slice(0, 60).forEach(function (r) {
+      if (!r || typeof r !== 'object') return;
+      var id = String(r.id || ''); if (!/^c_[a-z0-9_]{1,38}$/.test(id) || seen[id]) return; seen[id] = 1;
+      var sp = cleanSpec(r.spec), t = { id: id, name: String(r.name || 'Stylish Invoice').slice(0, 60), desc: String(r.desc || '').slice(0, 120), remote: true, active: r.active !== false,
+        hdr: sp.hdr, party: sp.party, tbl: sp.tbl, bottom: sp.bottom, foot: sp.foot, decl: esc(sp.decl), th: sp.th };
+      TPLS.push(t);
+    });
+    var bi = {}; if (c.builtins && typeof c.builtins === 'object') Object.keys(c.builtins).forEach(function (k) { if (c.builtins[k] && c.builtins[k].active === false) bi[k] = { active: false }; });
+    CFG = { defaultId: String(c.defaultId || 'classic'), builtins: bi, custom: [] };
+    reindex();
+  }
+  function isActive(id) { var T = BYID[id]; if (!T) return false; if (id === 'classic') return true; if (T.remote) return T.active !== false; return !(CFG.builtins[id] && CFG.builtins[id].active === false); }
+  function adminDefault() { return (valid(CFG.defaultId) && isActive(CFG.defaultId)) ? CFG.defaultId : DEFAULT_ID; }
+  function activeList() { return TPLS.filter(function (t) { return isActive(t.id) || t.id === cur; }); }
+  function cfgBase() { return window.SHDL_API_BASE || '/api'; }
+  function loadCached() { try { var c = JSON.parse(localStorage.getItem(CFG_KEY) || 'null'); if (c) applyCfg(c); } catch (e) {} }
+  function loadRemote() {
+    if (typeof fetch !== 'function') return Promise.resolve(false);
+    return fetch(cfgBase() + '/invoice-templates', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+      if (!d || typeof d !== 'object' || !Array.isArray(d.custom)) return false;
+      try { localStorage.setItem(CFG_KEY, JSON.stringify(d)); } catch (e) {}
+      applyCfg(d); afterCfg(); return true;
+    }).catch(function () { return false; });
+  }
+  function afterCfg() {
+    var st = $('alm-tpl-css'); if (st) st.textContent = buildCss();
+    if (!pinned) cur = getDefault();
+    label();
+    try { if (viewerOpen()) renderAny(); } catch (e) {}
+  }
+
   /* ───────────────────────── 4. STATE (current template) ───────────────────────── */
-  var cur = DEFAULT_ID, LAST = null;
+  var cur = DEFAULT_ID, LAST = null, pinned = false;   // pinned = the user (or a saved bill) chose the template; not just the Super-Admin default
   function getDefault() {
     var v = '';
     try { v = localStorage.getItem(KEY) || ''; } catch (e) {}
     if (!v) { var m = document.cookie.match(new RegExp('(?:^|; )' + KEY + '=([^;]*)')); if (m) v = decodeURIComponent(m[1]); }
-    return valid(v) || DEFAULT_ID;
+    v = valid(v); return (v && isActive(v)) ? v : adminDefault();     // personal choice first, then the Super-Admin default
   }
   function saveDefault(id) {
     try { localStorage.setItem(KEY, id); } catch (e) {}
     try { document.cookie = KEY + '=' + encodeURIComponent(id) + ';max-age=31536000;path=/;SameSite=Lax'; } catch (e) {}
   }
-  function label() { var b = $('almTplBtn'); if (b) b.innerHTML = '🎨 Template: <b>' + esc(BYID[cur].name.replace(/ \(.*\)$/, '')) + '</b>'; }
-  function setCur(id, silent) { cur = valid(id) || DEFAULT_ID; label(); if (!silent) saveDefault(cur); }
+  function label() { var b = $('almTplBtn'); if (b) { b.innerHTML = '🎨 <span>Invoice Template</span><span class="alm-cur">: <b>' + esc(BYID[cur].name.replace(/ \(.*\)$/, '')) + '</b></span>'; b.title = 'Invoice Template — choose how your invoice looks for Generate, Print and PDF'; } }
+  function setCur(id, silent, auto) { cur = valid(id) || DEFAULT_ID; pinned = !auto; label(); if (!silent) saveDefault(cur); }
 
   /* ───────────────────────── 5. RENDER into #invoiceArea ───────────────────────── */
   function render() {
@@ -2267,52 +2345,88 @@ function hisabPdf(w){
     }
     return build(d, T);
   }
-  function openPicker() {
+  function openPicker(keep) {
     closePicker();
     var real = viewerOpen() && (BYID[cur].passthrough ? true : !!LAST);
     var d; try { d = real ? read() : sample(); } catch (e) { d = sample(); real = false; }
-    var ov = document.createElement('div'); ov.id = 'almTplPicker';
-    var cards = TPLS.map(function (T, i) {
-      return '<div class="atp-card' + (T.id === cur ? ' on' : '') + '" data-id="' + T.id + '" tabindex="0" role="button" aria-label="Choose ' + esc(T.name) + '">'
+    var AD = adminDefault(), LIST = activeList(), sel = (keep && BYID[keep]) ? keep : cur;
+    var ov = document.createElement('div'); ov.id = 'almTplPicker'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'Invoice Template');
+    var cards = LIST.map(function (T, i) {
+      return '<div class="atp-card" data-id="' + T.id + '" tabindex="0" role="button" aria-label="Preview ' + esc(T.name) + '">'
         + '<div class="atp-th"><div class="atp-in">' + previewHtml(T, d) + '</div></div>'
-        + '<div class="atp-nm"><span>' + (i + 1) + '. ' + esc(T.name) + '</span>' + (T.id === cur ? '<em>✔ Selected</em>' : '') + '</div><div class="atp-ds">' + esc(T.desc) + '</div></div>';
+        + '<div class="atp-nm"><span>' + (i + 1) + '. ' + esc(T.name) + '</span><em class="atp-tag"></em></div></div>';
     }).join('');
     ov.innerHTML = '<style>'
       + '#almTplPicker{position:fixed;inset:0;z-index:9600;background:rgba(15,23,42,.78);display:flex;align-items:center;justify-content:center;padding:10px;font-family:Segoe UI,Tahoma,sans-serif}'
-      + '#almTplPicker .atp-box{background:#fff;border-radius:10px;width:min(1080px,100%);max-height:94vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.45)}'
+      + '#almTplPicker .atp-box{background:#fff;color:#0f172a;border-radius:12px;width:min(1240px,100%);height:min(92vh,880px);display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.45);overflow:hidden}'
       + '#almTplPicker .atp-hd{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid #e5e7eb}'
-      + '#almTplPicker .atp-hd h3{flex:1;font-size:16px;font-weight:800;color:#0b2545;margin:0}#almTplPicker .atp-hd small{display:block;font-weight:500;font-size:11.5px;color:#6b7280}'
-      + '#almTplPicker .atp-x{border:1px solid #9ca3af;background:#fff;border-radius:6px;padding:6px 12px;font-weight:700;cursor:pointer}'
-      + '#almTplPicker .atp-grid{padding:14px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}'
-      + '#almTplPicker .atp-card{border:2px solid #e5e7eb;border-radius:8px;padding:8px;cursor:pointer;background:#fff;transition:border-color .12s,box-shadow .12s}'
-      + '#almTplPicker .atp-card:hover,#almTplPicker .atp-card:focus{border-color:#2563eb;box-shadow:0 4px 14px rgba(37,99,235,.18);outline:0}'
-      + '#almTplPicker .atp-card.on{border-color:#059669;background:#f0fdf6}'
-      + '#almTplPicker .atp-th{height:232px;overflow:hidden;position:relative;background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px}'
-      + '#almTplPicker .atp-in{position:absolute;left:0;top:0;width:700px;transform-origin:top left;pointer-events:none}'
-      + '#almTplPicker .atp-nm{display:flex;justify-content:space-between;gap:6px;margin-top:7px;font-size:12.5px;font-weight:800;color:#0b2545}#almTplPicker .atp-nm em{font-style:normal;color:#059669;font-size:11px;white-space:nowrap}'
-      + '#almTplPicker .atp-ds{font-size:11px;color:#6b7280;margin-top:2px}'
-      + '</style><div class="atp-box"><div class="atp-hd"><h3>🎨 Choose Invoice Template<small>' + (real ? 'Preview uses this invoice\u2019s real data.' : 'Preview uses sample data.') + ' Your choice applies to Generate, Print and PDF, and is saved with the bill.</small></h3><button type="button" class="atp-x" id="atpClose">✕ Close</button></div><div class="atp-grid">' + cards + '</div></div>';
+      + '#almTplPicker .atp-hd h3{flex:1;font-size:17px;font-weight:800;color:#0b2545;margin:0}#almTplPicker .atp-hd small{display:block;font-weight:500;font-size:11.5px;color:#6b7280;margin-top:2px}'
+      + '#almTplPicker .atp-x{border:1px solid #9ca3af;background:#fff;border-radius:6px;padding:6px 12px;font-weight:700;cursor:pointer;color:#111}'
+      + '#almTplPicker .atp-body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(300px,36%) 1fr}'
+      + '#almTplPicker .atp-list{overflow:auto;padding:12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-content:start;background:#f8fafc;border-right:1px solid #e5e7eb}'
+      + '#almTplPicker .atp-card{border:2px solid #e5e7eb;border-radius:8px;padding:6px;cursor:pointer;background:#fff;transition:border-color .12s,box-shadow .12s}'
+      + '#almTplPicker .atp-card:hover,#almTplPicker .atp-card:focus{border-color:#93c5fd;outline:0}'
+      + '#almTplPicker .atp-card.sel{border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.18)}'
+      + '#almTplPicker .atp-th{height:130px;overflow:hidden;position:relative;background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px}'
+      + '#almTplPicker .atp-in{position:absolute;left:0;top:0;width:700px;transform-origin:top left;pointer-events:none;color:#000}'
+      + '#almTplPicker .atp-nm{display:flex;justify-content:space-between;gap:4px;margin-top:6px;font-size:11.5px;font-weight:800;color:#0b2545;line-height:1.25}#almTplPicker .atp-tag{font-style:normal;font-size:10px;white-space:nowrap;color:#059669}'
+      + '#almTplPicker .atp-right{display:flex;flex-direction:column;min-width:0;min-height:0}'
+      + '#almTplPicker .atp-ph{padding:10px 16px;border-bottom:1px solid #e5e7eb}#almTplPicker .atp-pn{font-size:15px;font-weight:800;color:#0b2545}#almTplPicker .atp-pd{font-size:12px;color:#6b7280;margin-top:1px}'
+      + '#almTplPicker .atp-pvw{flex:1;min-height:0;overflow:auto;padding:14px 16px;background:#e5e7eb}'
+      + '#almTplPicker .atp-pv{position:relative;background:#fff;box-shadow:0 2px 14px rgba(15,23,42,.25);overflow:hidden}#almTplPicker .atp-pvin{position:absolute;left:0;top:0;width:700px;transform-origin:top left;pointer-events:none;color:#000}'
+      + '#almTplPicker .atp-ft{display:flex;align-items:center;gap:10px;padding:10px 16px;border-top:1px solid #e5e7eb;background:#fff}#almTplPicker .atp-st{flex:1;font-size:12px;color:#475569}'
+      + '#almTplPicker .atp-b{border-radius:7px;padding:8px 18px;font-weight:800;font-size:13px;cursor:pointer;border:1px solid #9ca3af;background:#fff;color:#111}#almTplPicker .atp-b.pri{background:#059669;border-color:#059669;color:#fff}#almTplPicker .atp-b:disabled{opacity:.45;cursor:not-allowed}'
+      + '@media(max-width:820px){#almTplPicker{padding:0}#almTplPicker .atp-box{height:100%;border-radius:0}#almTplPicker .atp-body{grid-template-columns:1fr;grid-template-rows:minmax(150px,34%) 1fr}#almTplPicker .atp-list{grid-template-columns:repeat(auto-fill,minmax(130px,1fr));border-right:0;border-bottom:1px solid #e5e7eb}#almTplPicker .atp-th{height:90px}}'
+      + '</style><div class="atp-box"><div class="atp-hd"><h3>🎨 Invoice Template<small>' + (real ? 'Preview uses this invoice\u2019s real data.' : 'Preview uses sample data.') + ' Click a template to preview it, then press Save Template.</small></h3><button type="button" class="atp-x" id="atpClose" aria-label="Close">✕</button></div>'
+      + '<div class="atp-body"><div class="atp-list">' + cards + '</div><div class="atp-right"><div class="atp-ph"><div class="atp-pn" id="atpPn"></div><div class="atp-pd" id="atpPd"></div></div><div class="atp-pvw"><div class="atp-pv" id="atpPv"><div class="atp-pvin" id="atpPvIn"></div></div></div></div></div>'
+      + '<div class="atp-ft"><span class="atp-st" id="atpSt"></span><button type="button" class="atp-b" id="atpCancel">Cancel</button><button type="button" class="atp-b pri" id="atpSave">Save Template</button></div></div>';
     document.body.appendChild(ov);
-    // scale every preview sheet to the thumbnail width
-    Array.prototype.forEach.call(ov.querySelectorAll('.atp-th'), function (th) {
-      var inner = th.firstChild, k = th.clientWidth / 700; inner.style.transform = 'scale(' + k + ')';
-    });
-    function pick(card) {
-      var id = card.getAttribute('data-id'); setCur(id);
+    var byId = {}; LIST.forEach(function (T) { byId[T.id] = T; });
+    function fit() {
+      Array.prototype.forEach.call(ov.querySelectorAll('.atp-th'), function (th) { th.firstChild.style.transform = 'scale(' + (th.clientWidth / 700) + ')'; });
+      var pv = $('atpPv'), inn = $('atpPvIn'); if (!pv || !inn) return;
+      var k = pv.clientWidth / 700; inn.style.transform = 'scale(' + k + ')'; pv.style.height = Math.max(120, Math.ceil(inn.offsetHeight * k)) + 'px';
+    }
+    function show(id, scroll) {
+      sel = id; var T = byId[id] || BYID[id];
+      Array.prototype.forEach.call(ov.querySelectorAll('.atp-card'), function (c) {
+        var cid = c.getAttribute('data-id'), on = cid === id; c.classList.toggle('sel', on);
+        c.querySelector('.atp-tag').textContent = cid === cur ? '✔ Current' : (cid === AD ? '★ Default' : '');
+        if (on && scroll && c.scrollIntoView) { try { c.scrollIntoView({ block: 'nearest' }); } catch (e) {} }
+      });
+      $('atpPn').textContent = T.name + (id === cur ? '  (current)' : '');
+      $('atpPd').textContent = (T.desc || '') + (isActive(id) ? '' : ' (retired)');
+      $('atpPvIn').innerHTML = previewHtml(T, d);
+      fit();
+      var changed = id !== cur;
+      $('atpSave').disabled = !changed;
+      $('atpSt').textContent = changed ? 'Previewing “' + T.name + '” — not saved yet. Press Save Template to use it.' : 'This is your current template.';
+    }
+    function save() {
+      if (sel === cur) return closePicker();
+      var id = sel; setCur(id);                           // the ONLY place a template is saved from the picker
       if (viewerOpen()) renderAny();
-      closePicker(); toast('Template: ' + BYID[id].name);
+      closePicker(); toast('Invoice Template saved: ' + BYID[id].name);
     }
     ov.addEventListener('click', function (e) {
-      if (e.target === ov || e.target.id === 'atpClose') return closePicker();
-      var c = e.target.closest ? e.target.closest('.atp-card') : null; if (c) pick(c);
+      var t = e.target;
+      if (t === ov || t.id === 'atpClose' || t.id === 'atpCancel') return closePicker();   // close / cancel = nothing is changed
+      if (t.id === 'atpSave') return save();
+      var c = t.closest ? t.closest('.atp-card') : null; if (c) show(c.getAttribute('data-id'));
     });
     ov.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') closePicker();
-      if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('atp-card')) { e.preventDefault(); pick(e.target); }
+      if (e.key === 'Escape') return closePicker();
+      if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('atp-card')) { e.preventDefault(); show(e.target.getAttribute('data-id')); }
     });
-    var on = ov.querySelector('.atp-card.on'); if (on) on.focus();
+    window.addEventListener('resize', fit);
+    ov.__fit = fit;
+    show(byId[sel] ? sel : cur, true); fit();
+    var on = ov.querySelector('.atp-card.sel'); if (on) on.focus();
+    /* the Super Admin may have added designs since this page was opened — refresh quietly and redraw only if the list changed */
+    var sig = LIST.map(function (t) { return t.id; }).join(',');
+    loadRemote().then(function (ok) { if (ok && $('almTplPicker') && activeList().map(function (t) { return t.id; }).join(',') !== sig) openPicker(sel); });
   }
-  function closePicker() { var o = $('almTplPicker'); if (o && o.parentNode) o.parentNode.removeChild(o); }
+  function closePicker() { var o = $('almTplPicker'); if (o) { if (o.__fit) window.removeEventListener('resize', o.__fit); if (o.parentNode) o.parentNode.removeChild(o); } }
 
   /* ───────────────────────── 7. EDIT behaviour (popup → edit form) ───────────────────────── */
   function closeViewerNow() {
@@ -2327,7 +2441,7 @@ function hisabPdf(w){
   function edit() {
     closeViewerNow(); closeSidebarIfOpen();
     try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {}
-    toast('✏️ Edit mode — change the bill and press Save / Update.');
+    toast('✏️ Edit mode — change the bill and press Generate Invoice & Print to update it.');
   }
 
   /* ───────────────────────── 8. HOOKS into the existing code (wrap only; originals still run first) ───────────────────────── */
@@ -2353,7 +2467,7 @@ function hisabPdf(w){
       ['printSavedBill', 'savePdfSavedBill'].forEach(function (n) {   // Print / PDF keep the popup exactly as before
         wrap(n, function (o) { return function () { window.__almPrintFlow = true; try { return o.apply(this, arguments); } finally { window.__almPrintFlow = false; } }; });
       });
-      wrap('_doResetForm', function (o) { return function () { var r = o.apply(this, arguments); try { setCur(getDefault(), true); } catch (e) {} return r; }; });
+      wrap('_doResetForm', function (o) { return function () { var r = o.apply(this, arguments); try { setCur(getDefault(), true, true); } catch (e) {} return r; }; });
     } else {
       wrap('showInvoice', function (o) { return function (inv) {
         if (inv) setCur(valid(inv.invoiceTemplate) || DEFAULT_ID, true);
@@ -2369,18 +2483,21 @@ function hisabPdf(w){
         }
         return o.apply(this, arguments);
       }; });
-      wrap('newBill', function (o) { return function () { var r = o.apply(this, arguments); try { setCur(getDefault(), true); } catch (e) {} return r; }; });
+      wrap('newBill', function (o) { return function () { var r = o.apply(this, arguments); try { setCur(getDefault(), true, true); } catch (e) {} return r; }; });
     }
   }
 
   /* ───────────────────────── 9. boot ───────────────────────── */
   function boot() {
+    loadCached();                                   // last-known Super-Admin list (instant), then refreshed from the server below
     if (!$('alm-tpl-css')) { var st = document.createElement('style'); st.id = 'alm-tpl-css'; st.textContent = buildCss(); document.head.appendChild(st); }
-    setCur(getDefault(), true);
+    if (!$('alm-tpl-btncss')) { var sb = document.createElement('style'); sb.id = 'alm-tpl-btncss'; sb.textContent = '#almTplBtn .alm-cur{display:inline-block;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}@media(max-width:760px){#almTplBtn .alm-cur{display:none}}'; document.head.appendChild(sb); }
+    setCur(getDefault(), true, true);
     installHooks();
     label();
+    loadRemote();
   }
-  window.ALMTPL = { openPicker: openPicker, closePicker: closePicker, edit: edit, current: function () { return cur; }, set: function (id) { setCur(id); if (viewerOpen()) renderAny(); }, list: function () { return TPLS.map(function (t) { return { id: t.id, name: t.name }; }); }, _render: render };
+  window.ALMTPL = { refresh: loadRemote, openPicker: openPicker, closePicker: closePicker, edit: edit, current: function () { return cur; }, set: function (id) { setCur(id); if (viewerOpen()) renderAny(); }, list: function () { return activeList().map(function (t) { return { id: t.id, name: t.name }; }); }, _render: render };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();
 
